@@ -39,6 +39,91 @@ Key Go core files:
 - `core/lib.go`: CGO exports.
 - `core/server.go`: desktop socket/named-pipe client and framed message forwarding.
 
+## ZeroTier Integration
+
+FlClashTier embeds a ZeroTier node and a second network exit beside Mihomo inside the Android TUN
+data plane. All ZeroTier-specific Go code lives in `core/zerotier/`; the Android data-plane selection
+lives in `core/tun/`.
+
+### Data Plane And TUN Routing
+
+- `core/tun/tun.go` chooses the data plane when the TUN starts. When `HomeDir/zerotier.json` has at
+  least one network ID and `route-mode` is not `clash`, it waits for any previous engine to stop
+  (`WaitEngineStopped`), starts the engine (`StartEngine`), and routes the TUN through
+  `newFlowRouter(fd, eng, tunIPv4, tunIPv6)`. Otherwise it falls back to the M0 `newPump(fd)`
+  passthrough, leaving Mihomo-only behavior unchanged. `sing_tun` always owns the socketpair end in
+  both paths.
+- `core/tun/flow.go` (`flowRouter`) runs four goroutines: `tunLoop` reads IP packets from the TUN and
+  calls `routePacket`, which sends packets covered by a ZeroTier managed route to `adapter.SendIP`
+  and writes everything else to the Mihomo socketpair; `mihomoLoop` copies Mihomo replies back to the
+  TUN; `frameLoop` feeds ZeroTier frames into `adapter.HandleFrame`; `tickLoop` runs adapter cleanup
+  (neighbor expiry, pending queue, multicast subscriptions) every second. `shutdown()` is idempotent
+  and stops the engine after the loops exit.
+- `core/tun/pump.go` remains the plain two-way TUN↔socketpair pump used when ZeroTier is disabled or
+  in pure Clash mode.
+
+### Config, Route Modes, And Dial Hook
+
+- `HomeDir/zerotier.json` (`core/zerotier/config.go`) holds `network-ids` (multi-network list),
+  legacy `network-id` (merged and deduplicated by `AllNetworkIDs`), optional `port` (default 9994),
+  `use-custom-planet` with `HomeDir/zerotier-planet.custom`, and `route-mode`. ZeroTier is enabled
+  when at least one network ID is present. `ParseRouteMode` defaults unknown or empty values to
+  `coexist`.
+- Four single-select route modes: `clash` (no ZeroTier engine), `zerotier` (default managed routes
+  allowed and uncovered Mihomo traffic forced direct), `coexist` (default; managed routes to ZT,
+  everything else to Mihomo), and `clash-over-zerotier`. The active mode is published in
+  `SetActiveRouteMode`/`ActiveRouteMode` when the TUN starts.
+- In `clash-over-zerotier`, `DialViaTunnel` makes the Mihomo socket hook (`core/lib.go`) skip
+  `VpnService.protect()` for IP-literal outbound destinations that match a ZeroTier managed route, so
+  those dials re-enter the TUN and are carried by `flowRouter` into ZeroTier.
+
+### Adapter, NAT, And IPv6
+
+- `core/zerotier/adapter.go` is the L3↔L2 boundary: it resolves the owning network snapshot per
+  matched route (`SnapshotFor`), maintains ARP/NDP neighbor tables and pending queues, answers ARP
+  requests and IPv6 neighbor solicitation, subscribes to resolution multicast groups, fragments
+  oversized IPv4 packets, and drops oversized IPv6 packets.
+- Because the TUN uses FlClash's internal subnets (e.g. `172.19.0.1/30`, `fdfe:...::1/126`) that are
+  not routable inside ZeroTier, the adapter SNATs outbound TUN source addresses to the owning
+  network's assigned IP and DNATs inbound packets back to the TUN address.
+  `SetTUNAddress`/`SetTUNIPv6Address` supply those addresses from `core/tun/tun.go`.
+- `core/zerotier/ip.go` provides packet parsing and address rewriting. `rewriteIPv4SrcDst`
+  recomputes the IPv4 header checksum and incrementally updates TCP/UDP checksums (RFC 1624);
+  `rewriteIPv6SrcDst` walks IPv6 extension headers and incrementally updates TCP/UDP/ICMPv6 checksums.
+  IPv6 NAT behavior is covered by `core/zerotier/ipv6_nat_test.go`.
+
+### Engine And Status API
+
+- `core/zerotier/engine.go` owns the CGO ZeroTier node, protected UDP socket, and three loops:
+  `receiveLoop` feeds wire packets and shares the returned background deadline, `backgroundLoop`
+  runs `processBackgroundTasks` on that deadline, and `engineLoop` pulls received frames while
+  polling adaptively from 2ms up to 20ms when idle (resetting to 2ms on a frame) and refreshing
+  config snapshots every 100ms. Exactly one engine is active at a time through the global singleton.
+- The core method `getZeroTierStatus` (`core/constant.go`, `core/method.go`) calls
+  `zerotier.GetStatus(constant.Path.HomeDir())`. `core/zerotier/status.go` builds the status DTO:
+  `enabled`, `routeMode`, `engineState` (`STOPPED`/`STARTING`/`RUNNING`/`STOPPING`), `running`,
+  `nodeId`, `port`, `customPlanet`, `fallbackDirect`, and sorted per-network status with status name,
+  MAC, MTU, assigned prefixes, and routes. In CGO builds `status_engine.go` overrides the provider to
+  read the live engine; pure-Go builds report the stopped state.
+- Dart mirrors the DTO in `lib/models/zerotier_status.dart` (`ZeroTierStatus`,
+  `ZeroTierNetworkStatus`, `ZeroTierRoute`) and exposes `getZeroTierStatus` through the Core
+  interface plus `fetchZeroTierStatus` in `lib/providers/zerotier.dart`. The settings page, dashboard
+  strip, and Tools subtitle poll it every three seconds when the core is connected.
+
+### Android Keepalive Locks And UI
+
+- `android/service/.../ZeroTierConfig.kt` reads `zerotier.json` from `filesDir`.
+  `isKeepAliveRequired` returns true only when `network-ids` (or legacy `network-id`) contains a
+  non-empty ID and `route-mode` is not `clash`. `VpnService` refreshes the locks on create/start,
+  acquiring a `PARTIAL_WAKE_LOCK` and a `WIFI_MODE_FULL_HIGH_PERF` `WifiLock`, and releases both on
+  stop/destroy. Unconfigured, invalid, or pure Clash configurations hold no keepalive locks.
+- The settings UI lives in `lib/views/zerotier.dart` with widgets under `lib/views/zerotier/`
+  (`zt_status_card.dart`, `zt_route_section.dart`, `zt_route_diagram.dart`, `zt_planet_card.dart`,
+  `zt_diagnostics.dart`, `zt_config_utils.dart`, `zt_strings.dart`). Config writes are serialized
+  through a queue and written atomically via temp-file rename.
+- `lib/views/dashboard/widgets/zerotier_status.dart` provides the dashboard `ZeroTierStatusStrip`
+  and the shared config/status snapshot used by the Tools subtitle.
+
 ## Lifecycle Ownership And Convergence
 
 ### Shared Flutter Layer

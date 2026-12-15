@@ -1,3 +1,61 @@
+## Unreleased
+
+- ZeroTier: add read-only status API and idle frame-poll backoff
+
+  - New core `getZeroTierStatus` method returning a status DTO (`enabled`,
+    `routeMode`, `engineState`, `running`, `nodeId`, `port`, `customPlanet`,
+    `fallbackDirect`, and per-network `status`/`statusName`/`mac`/`mtu`/
+    `assigned`/`routes`)
+
+  - `engineLoop` adaptively backs off frame polling from 2ms to 20ms while no
+    frames arrive and resets on the next frame; config snapshots still refresh
+    every 100ms
+
+  - Dart `getZeroTierStatus` / `fetchZeroTierStatus` and `ZeroTierStatus`
+    model
+
+- ZeroTier: redesign settings page
+
+  - Status card with route mode, VPN/engine state, bound port, node ID copy,
+    per-network status, assigned addresses, MAC, MTU, and route count
+
+  - Dirty-config banner with one-tap restart VPN to apply saved changes
+
+  - Four selectable route-mode cards with animated link diagrams, current-mode
+    preview, and legend
+
+  - Multi-network `network-ids` rows with inline format/duplicate validation,
+    debounced autosave, atomic file writes, and legacy `network-id`
+    compatibility (merged on read, migrated on save)
+
+  - Redesigned private planet card (file/URL import with progress, toggle,
+    delete), collapsed usage help, and diagnostics copy/export with sanitized
+    config (masked Network IDs and redacted secrets)
+
+  - Centralized Chinese strings in `zt_strings.dart`
+
+- Dashboard: add ZeroTier status strip (connection state, authorized network
+  count, assigned IPs) and dynamic Tools entry subtitle
+
+- ZeroTier: add IPv6 SNAT/DNAT for the TUN↔ZT branch
+
+  - Rewrite IPv6 source/destination addresses between the TUN internal IPv6
+    and the network's assigned IPv6, with incremental TCP/UDP/ICMPv6 checksum
+    updates across IPv6 extension headers
+
+  - NDP neighbor solicitation/advertisement handling and multicast
+    subscriptions; oversized IPv6 packets are dropped with a warning
+
+  - Covered by `ipv6_nat_test.go`
+
+- Android: acquire keepalive WakeLock/WifiLock only when ZeroTier is active
+
+  - `ZeroTierConfig.kt` reads `zerotier.json`; locks are held only when at
+    least one network ID is configured and the route mode is not `clash`
+
+  - Pure Clash mode, missing config, or invalid config holds no keepalive
+    locks
+
 ## v0.9.1
 
 - ZeroTier: support private planet (self-hosted root set)

@@ -32,7 +32,9 @@ Android VpnService
 
 - 不改 Mihomo、不改 Android VpnService —— 只加一层很薄的适配
 - ZeroTier 物理 UDP socket 经 `VpnService.protect()` 绕过 TUN，防止环路
-- ZT 边界做 SNAT/DNAT（TUN 网段在 ZT 网络内不可路由）
+- ZT 边界做 SNAT/DNAT（TUN 网段在 ZT 网络内不可路由），**IPv4 与 IPv6 均支持**
+- 支持同时加入多个 ZeroTier 网络（`network-ids`），旧版单个 `network-id` 仍兼容
+- Android 仅在 ZeroTier 实际启用时持有 WakeLock / WifiLock；纯 Clash 或未配置时不持有锁
 
 ## 路由模式（四种，单选）
 
@@ -55,6 +57,20 @@ Android VpnService
 <img src="snapshots/zerotier-route-mode-settings.jpg" width="300" alt="路由模式选择页" />
 </div>
 
+## 设置页与运行状态
+
+**设置 → ZeroTier** 页面提供完整的配置与诊断入口：
+
+- **运行状态卡片**：展示当前路由模式、VPN / 引擎状态、绑定端口与节点 ID（支持一键复制），并列出每个已加入网络的状态（已授权 / 请求配置中 / 等待授权 等）、分配 IP、MAC、MTU 与 Managed Routes 数量；路由模式为「纯 ZeroTier」时提示未覆盖流量回退直连。
+- **改动待生效提示条**：Network ID、路由模式或 Planet 设置改动后出现提示条，可一键 **重启 VPN** 应用新配置。
+- **四张路由模式卡片**：单选切换，带 **动画链路示意图** 与当前模式预览，直观显示手机、Mihomo、ZeroTier、互联网与内网之间的流量走向。
+- **多网络 Network ID**：每行一个 16 位十六进制 Network ID，可添加/删除多行；输入即时校验格式与重复，防抖后自动原子写入 `zerotier.json`（非法项保留上一次有效值）。
+- **私有 Planet 卡片**：文件导入 / URL 导入（带下载进度）、开关切换与删除，校验规则同下文。
+- **诊断与导出**：一键复制诊断信息，或导出到 `HomeDir/zerotier-diagnostics-<时间戳>.json`；包含当前状态、脱敏后的 `zerotier.json`（Network ID 掩码处理、敏感字段脱敏）与 planet 文件信息。
+- **使用步骤** 默认折叠，减少页面干扰。
+
+**Dashboard 顶部状态条**：配置了 Network ID 后，首页顶部显示 ZeroTier 状态条（连接状态、已授权网络数、分配 IP），点击直接进入设置页；「工具」页的 ZeroTier 入口副标题也同步显示路由模式、网络数量与运行状态。
+
 ## 私有 Planet（自建 ZeroTier 根服务器）
 
 与多数集成方案不同，FlClashTier **不强制使用 ZeroTier 官方公共服务**。如果你的
@@ -74,23 +90,36 @@ ZeroTier 网络部署在自建 planet（自托管根服务器，例如自建的 
 
 ```json
 {
-  "network-id": "你的16位十六进制网络ID",
+  "network-ids": [
+    "b6079f73c6c0eb31",
+    "8056c2e21c000001"
+  ],
   "route-mode": "clash-over-zerotier",
   "use-custom-planet": true
 }
 ```
 
-`route-mode` 取值：`clash` / `zerotier` / `coexist`（默认）/ `clash-over-zerotier`。
+`network-ids` 支持同时加入多个网络（去重、忽略大小写与空白）；旧版单个
+`network-id` 字段仍会被读取并合并到同一节点，设置页保存 Network ID 时会迁移为
+`network-ids`。`route-mode` 取值：`clash` / `zerotier` / `coexist`（默认）/
+`clash-over-zerotier`。可选 `port` 指定本地 UDP 端口（默认 `9994`）。
 planet 文件保存在 `HomeDir/zerotier-planet.custom`。
-清空 `network-id` 即完全禁用 ZeroTier，回到纯 Mihomo 模式。
+全部 Network ID 留空（或路由模式选纯 Clash）即不启动 ZeroTier，回到纯 Mihomo 模式。
+
+## IPv6 支持
+
+ZeroTier 分支同时处理 IPv6 流量：TUN 内部 IPv6 地址与 ZT 网络分配的 IPv6 之间
+做 SNAT/DNAT，并增量更新 TCP/UDP/ICMPv6 校验和；邻居发现使用 NDP（NS/NA 应答、
+邻居学习与 solicited-node 组播订阅）。超出 ZT MTU 的 IPv6 包会被丢弃并记录告警
+（IPv4 则会自动分片）。IPv6 链路能否使用取决于 ZT 网络是否下发了 IPv6 分配地址与路由。
 
 ## 使用步骤
 
 1. 在「配置文件」页导入 Clash 订阅/配置（首页出现启动按钮的前提）
 2. 在「设置 → ZeroTier」选择路由模式（内网节点场景选「Clash 走 ZeroTier」）
-3. 填写 Network ID（自建网络还需导入私有 planet）
+3. 填写一个或多个 Network ID（「添加网络」可加入多个内网；自建网络还需导入私有 planet）
 4. 启动 VPN 并在控制器（ZeroTier Central 或自建控制器）授权本节点
-5. 修改配置后重启 VPN 生效
+5. 修改配置后重启 VPN 生效（设置页提示条可一键重启）
 
 命中 ZeroTier Managed Routes 网段的流量走 ZT 内网（可直接访问组网内设备），
 其余流量照旧走 Mihomo 规则。注意：ZT 内网访问建议直接用 IP（DNS 解析受
