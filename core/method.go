@@ -1,8 +1,10 @@
 package main
 
 import (
+	"core/zerotier"
 	"encoding/json"
 	"fmt"
+	"github.com/metacubex/mihomo/constant"
 	"runtime"
 	"unsafe"
 )
@@ -267,6 +269,9 @@ func handleMethodCall(call *MethodCall, response MethodResponse) {
 			return
 		}
 		handleClearEffect(profileId, response)
+		return
+	case getZeroTierStatusMethod:
+		response.success(zerotier.GetStatus(constant.Path.HomeDir()))
 		return
 	default:
 		if !handlePlatformMethodCall(call, response) {

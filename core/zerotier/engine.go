@@ -45,11 +45,12 @@ import (
 
 const (
 	// ZT_VirtualNetworkStatus OK (ZeroTierOne.h).
-	statusOK = 1
+	statusOK = NetworkStatusOK
 
-	snapRefreshInterval = 100 * time.Millisecond
-	framePollInterval   = 2 * time.Millisecond
-	frameChannelCap     = 256
+	snapRefreshInterval  = 100 * time.Millisecond
+	framePollMinInterval = 2 * time.Millisecond
+	framePollMaxInterval = 20 * time.Millisecond
+	frameChannelCap      = 256
 
 	// bindRetries is how many times we retry the configured UDP port before
 	// giving up. We NEVER fall back to a random port: changing the endpoint
@@ -750,6 +751,7 @@ func (e *Engine) engineLoop() {
 	defer e.wg.Done()
 	lastSnap := time.Time{}
 	lastRouteLog := ""
+	pollInterval := framePollMinInterval
 	for {
 		select {
 		case <-e.stopCh:
@@ -757,6 +759,7 @@ func (e *Engine) engineLoop() {
 		default:
 		}
 		var fr C.flclashtier_zt_frame
+		gotFrame := false
 		if int(C.flclashtier_zt_frame_pull(&fr)) != 0 {
 			data := C.GoBytes(unsafe.Pointer(&fr.data[0]), C.int(fr.len))
 			f := Frame{
@@ -772,7 +775,7 @@ func (e *Engine) engineLoop() {
 			default:
 				// consumer backlog — drop newest, keep the flow moving
 			}
-			continue
+			gotFrame = true
 		}
 		if time.Since(lastSnap) >= snapRefreshInterval {
 			if rl := e.refreshSnapshot(); rl != "" && rl != lastRouteLog {
@@ -781,10 +784,32 @@ func (e *Engine) engineLoop() {
 			}
 			lastSnap = time.Now()
 		}
+		if gotFrame {
+			pollInterval = framePollMinInterval
+			continue
+		}
+		wait := pollInterval
+		if untilSnap := time.Until(lastSnap.Add(snapRefreshInterval)); untilSnap < wait {
+			if untilSnap < time.Millisecond {
+				untilSnap = time.Millisecond
+			}
+			wait = untilSnap
+		}
+		timer := time.NewTimer(wait)
 		select {
 		case <-e.stopCh:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
 			return
-		case <-time.After(framePollInterval):
+		case <-timer.C:
+		}
+		pollInterval *= 2
+		if pollInterval > framePollMaxInterval {
+			pollInterval = framePollMaxInterval
 		}
 	}
 }

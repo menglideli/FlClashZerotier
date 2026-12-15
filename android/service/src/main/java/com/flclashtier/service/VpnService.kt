@@ -52,6 +52,17 @@ class VpnService : SystemVpnService(), ManagedService {
         }
     }
 
+    private fun isZeroTierActive(): Boolean =
+        runCatching { ZeroTierConfig.isKeepAliveRequired(filesDir) }.getOrDefault(false)
+
+    private fun refreshKeepAliveLocks() {
+        if (isZeroTierActive()) {
+            acquireKeepAliveLocks()
+        } else {
+            releaseKeepAliveLocks()
+        }
+    }
+
     private fun releaseKeepAliveLocks() {
         wakeLock?.let { runCatching { if (it.isHeld) it.release() } }
         wakeLock = null
@@ -61,7 +72,7 @@ class VpnService : SystemVpnService(), ManagedService {
 
     override fun onCreate() {
         super.onCreate()
-        acquireKeepAliveLocks()
+        refreshKeepAliveLocks()
     }
 
     override fun onDestroy() {
@@ -264,6 +275,7 @@ class VpnService : SystemVpnService(), ManagedService {
 
     override fun start() {
         try {
+            refreshKeepAliveLocks()
             modules.start()
             handleStart(requireNotNull(ServiceConfig.vpnOptions) { "VPN options are missing" })
         } catch (error: Exception) {
@@ -281,6 +293,7 @@ class VpnService : SystemVpnService(), ManagedService {
     }
 
     private fun cleanup() {
+        releaseKeepAliveLocks()
         try {
             modules.stop()
         } finally {
