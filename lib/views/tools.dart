@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
@@ -18,6 +19,7 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' show dirname, join;
 
 import 'config/advanced.dart';
+import 'dashboard/widgets/zerotier_status.dart';
 import 'developer.dart';
 import 'theme.dart';
 import 'zerotier.dart';
@@ -283,15 +285,67 @@ class _SettingItem extends StatelessWidget {
 }
 
 /// FlClashTier: ZeroTier 独立栏目入口（点进 ZeroTierView 才看到输入框）。
-class _ZeroTierItem extends StatelessWidget {
+class _ZeroTierItem extends ConsumerStatefulWidget {
   const _ZeroTierItem();
 
   @override
+  ConsumerState<_ZeroTierItem> createState() => _ZeroTierItemState();
+}
+
+class _ZeroTierItemState extends ConsumerState<_ZeroTierItem> {
+  static const _pollInterval = Duration(seconds: 3);
+  static const _defaultSubtitle = 'ZeroTier Network ID / 内网互联设置';
+
+  Timer? _timer;
+  ZeroTierStatusSnapshot? _snapshot;
+  bool _refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    _timer = Timer.periodic(_pollInterval, (_) {
+      _refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (_refreshing) {
+      return;
+    }
+    _refreshing = true;
+    try {
+      final coreAvailable = isZeroTierCoreAvailable(ref);
+      final snapshot = await fetchZeroTierStatusSnapshot(
+        coreAvailable: coreAvailable,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _snapshot = snapshot;
+      });
+    } catch (_) {
+      return;
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final subtitle = _snapshot?.toolsSubtitle ?? _defaultSubtitle;
     return ListItem.open(
       leading: const Icon(Icons.hub_outlined),
       title: const Text('ZeroTier'),
-      subtitle: const Text('ZeroTier Network ID / 内网互联设置'),
+      subtitle: Text(subtitle),
       widget: const ZeroTierView(),
     );
   }
