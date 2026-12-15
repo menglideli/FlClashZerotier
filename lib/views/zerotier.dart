@@ -164,10 +164,10 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
           : -1;
       final rawRouteMode = config['route-mode'];
       final rawCustomPlanet = config['use-custom-planet'];
-      _replaceEntries(ids);
       if (!mounted) {
         return;
       }
+      _replaceEntries(ids);
       setState(() {
         _routeMode = ztNormalizeRouteMode(
           rawRouteMode is String ? rawRouteMode : null,
@@ -559,15 +559,16 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
     });
     try {
       final platformFile = await picker.pickerFile();
-      if (platformFile == null) {
+      if (!mounted || platformFile == null) {
         return;
       }
-      if (mounted) {
-        setState(() {
-          _planetBusyLabel = ZtStrings.planetBusySave;
-        });
-      }
+      setState(() {
+        _planetBusyLabel = ZtStrings.planetBusySave;
+      });
       final bytes = await platformFile.readBytes();
+      if (!mounted) {
+        return;
+      }
       await _installPlanetBytes(bytes);
       if (!mounted) {
         return;
@@ -642,14 +643,15 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
         },
       );
       final bytes = response.data;
+      if (!mounted) {
+        return;
+      }
       if (bytes == null || bytes.isEmpty) {
         throw ZtStrings.planetDownloadEmpty;
       }
-      if (mounted) {
-        setState(() {
-          _planetBusyLabel = ZtStrings.planetBusySave;
-        });
-      }
+      setState(() {
+        _planetBusyLabel = ZtStrings.planetBusySave;
+      });
       await _installPlanetBytes(bytes);
       if (!mounted) {
         return;
@@ -689,7 +691,7 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
       title: ZtStrings.planetDialogTitle,
       message: const TextSpan(text: ZtStrings.planetDeleteConfirm),
     );
-    if (result != true) {
+    if (!mounted || result != true) {
       return;
     }
     try {
@@ -879,7 +881,7 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
                 if (nodeId.isEmpty) {
                   return;
                 }
-                Clipboard.setData(ClipboardData(text: nodeId));
+                unawaited(Clipboard.setData(ClipboardData(text: nodeId)));
                 context.showSnackBar(ZtStrings.copiedNodeId);
               },
               onRefresh: () => unawaited(_refreshStatus()),
