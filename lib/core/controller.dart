@@ -6,6 +6,7 @@ import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/models/zerotier_status.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
@@ -241,6 +242,10 @@ class CoreController {
 
   Future<String> clearEffect(int profileId) async {
     return _interface.clearEffect(profileId);
+  }
+
+  Future<ZeroTierStatus?> getZeroTierStatus() async {
+    return await _interface.getZeroTierStatus();
   }
 }
 
