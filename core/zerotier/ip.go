@@ -237,3 +237,103 @@ func rewriteIPv4SrcDst(pkt []byte, newSrc, newDst netip.Addr) []byte {
 	}
 	return out
 }
+
+// rewriteIPv6SrcDst returns a copy of an IPv6 packet with the source and/or
+// destination address rewritten (pass netip.Addr{} to leave a field
+// unchanged). IPv6 has no header checksum; TCP/UDP/ICMPv6 checksums are
+// updated incrementally because they cover the pseudo-header. Returns nil for
+// non-IPv6 packets.
+func rewriteIPv6SrcDst(pkt []byte, newSrc, newDst netip.Addr) []byte {
+	if len(pkt) < 40 || pkt[0]>>4 != 6 {
+		return nil
+	}
+	out := make([]byte, len(pkt))
+	copy(out, pkt)
+
+	var oldW, newW [32]uint16
+	n := 0
+	if newSrc.Is6() {
+		sb := newSrc.As16()
+		for i := 0; i < 8; i++ {
+			oldW[n], newW[n] = be16(out[8+2*i:10+2*i]), be16(sb[2*i:2*i+2])
+			n++
+		}
+		copy(out[8:24], sb[:])
+	}
+	if newDst.Is6() {
+		db := newDst.As16()
+		for i := 0; i < 8; i++ {
+			oldW[n], newW[n] = be16(out[24+2*i:26+2*i]), be16(db[2*i:2*i+2])
+			n++
+		}
+		copy(out[24:40], db[:])
+	}
+	if n == 0 {
+		return out
+	}
+
+	proto := out[6]
+	l4off := 40
+	for {
+		switch proto {
+		case 0, 43, 60:
+			if l4off+2 > len(out) {
+				return out
+			}
+			next := out[l4off]
+			l := (int(out[l4off+1]) + 1) * 8
+			if l <= 0 || l4off+l > len(out) {
+				return out
+			}
+			l4off += l
+			proto = next
+		case 44:
+			if l4off+8 > len(out) {
+				return out
+			}
+			if be16(out[l4off+2:l4off+4])&0xfff8 != 0 {
+				return out
+			}
+			proto = out[l4off]
+			l4off += 8
+		case 51:
+			if l4off+2 > len(out) {
+				return out
+			}
+			next := out[l4off]
+			l := (int(out[l4off+1]) + 2) * 4
+			if l <= 0 || l4off+l > len(out) {
+				return out
+			}
+			l4off += l
+			proto = next
+		default:
+			goto l4
+		}
+	}
+l4:
+	var csOff int
+	switch proto {
+	case 6:
+		csOff = l4off + 16
+	case 17:
+		csOff = l4off + 6
+	case 58:
+		csOff = l4off + 2
+	default:
+		return out
+	}
+	if csOff+2 > len(out) {
+		return out
+	}
+	old := be16(out[csOff : csOff+2])
+	if proto == 17 && old == 0 {
+		return out
+	}
+	cur := old
+	for i := 0; i < n; i++ {
+		cur = csumUpdate(cur, oldW[i], newW[i])
+	}
+	out[csOff], out[csOff+1] = byte(cur>>8), byte(cur&0xff)
+	return out
+}

@@ -41,12 +41,12 @@ type flowRouter struct {
 
 // newFlowRouter 创建 socketpair 并启动 4 个 goroutine（TUN 读 / mihomo 读 /
 // ZT frame / 周期清理）。返回 flowRouter 和应交给 sing_tun 的 fd。
-// tunIPv4 是 TUN 的内部 IPv4 地址（如 172.19.0.1），adapter 用它做
-// SNAT/DNAT：出站包源地址改写为 ZT assigned IP，入站包目标地址还原。
+// tunIPv4 / tunIPv6 是 TUN 的内部地址（如 172.19.0.1 / fd42::1），adapter 用
+// 它们做 SNAT/DNAT：出站包源地址改写为 ZT assigned IP，入站包目标地址还原。
 // 注意：返回后 mihomoFd 的所有权转移给 sing_tun（listener.Close 负责关闭），
 // flowRouter 不再 close 它；但若调用方在 sing_tun.New 之前失败，必须由
 // 调用方关闭 mihomoFd（见 tun.go 失败路径）。
-func newFlowRouter(tunFd int, eng *zerotier.Engine, tunIPv4 netip.Addr) (*flowRouter, error) {
+func newFlowRouter(tunFd int, eng *zerotier.Engine, tunIPv4, tunIPv6 netip.Addr) (*flowRouter, error) {
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
@@ -65,6 +65,7 @@ func newFlowRouter(tunFd int, eng *zerotier.Engine, tunIPv4 netip.Addr) (*flowRo
 	}
 	f.adapter.Out = f.writeTUN
 	f.adapter.SetTUNAddress(tunIPv4)
+	f.adapter.SetTUNIPv6Address(tunIPv6)
 	f.wg.Add(4)
 	go f.tunLoop()
 	go f.mihomoLoop()

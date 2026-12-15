@@ -33,9 +33,10 @@ const (
 // snapshot refresh (engine polls at ~100ms).
 //
 // Because the Android TUN uses FlClash's internal subnet (172.19.0.1/30) which
-// is not routable inside ZT, the adapter source-NATs outgoing IPv4 packets to
-// the ZT-assigned IP and destination-NATs incoming packets back to the TUN
-// address (SetTUNAddress). See rewriteIPv4SrcDst.
+// is not routable inside ZT, the adapter source-NATs outgoing IPv4/IPv6 packets
+// to the ZT-assigned IP and destination-NATs incoming packets back to the TUN
+// address (SetTUNAddress / SetTUNIPv6Address). See rewriteIPv4SrcDst and
+// rewriteIPv6SrcDst.
 //
 // Adapter is pure Go (no cgo) so it is unit-testable with a fake sender.
 type Adapter struct {
@@ -48,9 +49,11 @@ type Adapter struct {
 	// the TUN. Set by the owner before Start.
 	Out func(pkt []byte)
 
-	// tunIPv4 is the Android TUN internal IPv4 address (e.g. 172.19.0.1).
-	// Set via SetTUNAddress; used for SNAT/DNAT at the L3 boundary.
+	// tunIPv4 / tunIPv6 are the Android TUN internal addresses (e.g.
+	// 172.19.0.1 / fd42::1). Set via SetTUNAddress / SetTUNIPv6Address;
+	// used for SNAT/DNAT at the L3 boundary.
 	tunIPv4 netip.Addr
+	tunIPv6 netip.Addr
 
 	// subscribed tracks multicast groups already subscribed per network
 	// ({nwid, mac<<32|adi}), so per-tick maintenance does not spam the core.
@@ -78,6 +81,10 @@ func NewAdapter(eng FrameSender) *Adapter {
 // SetTUNAddress records the Android TUN internal IPv4 address so the adapter
 // can SNAT/DNAT between the TUN subnet and the ZT-assigned IP.
 func (a *Adapter) SetTUNAddress(ip netip.Addr) { a.tunIPv4 = ip }
+
+// SetTUNIPv6Address records the Android TUN internal IPv6 address so the
+// adapter can SNAT/DNAT between the TUN subnet and the ZT-assigned IPv6.
+func (a *Adapter) SetTUNIPv6Address(ip netip.Addr) { a.tunIPv6 = ip }
 
 // Cleanup drops expired neighbor entries and pending packets, and keeps the
 // multicast subscriptions for our assigned addresses current. Call from a
@@ -203,6 +210,7 @@ func (a *Adapter) sendIPv4(cfg Snapshot, dst netip.Addr, pkt []byte) error {
 }
 
 func (a *Adapter) sendIPv6(cfg Snapshot, dst netip.Addr, pkt []byte) error {
+	pkt = a.snatOut6(cfg, pkt)
 	if dst.IsMulticast() {
 		mac := IPv6MulticastMAC(dst)
 		_ = a.eng.SubscribeMulticast(cfg.Nwid, mac, 0)
@@ -314,7 +322,7 @@ func (a *Adapter) handleIPv6(fr Frame) {
 		// Consume.
 	default:
 		a.ndp.Learn(src, fr.SrcMAC)
-		a.forward(fr.Data)
+		a.forwardDnat6(fr.Data)
 	}
 }
 
@@ -368,6 +376,50 @@ func (a *Adapter) forwardDnat(pkt []byte) {
 				}
 				if rw := rewriteIPv4SrcDst(pkt, netip.Addr{}, a.tunIPv4); rw != nil {
 					Infof("[ZT] dnat %s -> %s (ZT->TUN)", local, a.tunIPv4)
+					a.forward(rw)
+					return
+				}
+			}
+		}
+	}
+	a.forward(pkt)
+}
+
+// snatOut6 is the IPv6 counterpart of snatOut: rewrites the TUN source IPv6 to
+// the owning network's first assigned IPv6 before the packet enters ZT.
+// No-op whenever no TUN IPv6 is configured or the network has no IPv6.
+func (a *Adapter) snatOut6(cfg Snapshot, pkt []byte) []byte {
+	if !a.tunIPv6.IsValid() || !a.tunIPv6.Is6() {
+		return pkt
+	}
+	local := firstAssigned6(cfg.Assigned)
+	if !local.IsValid() || local == a.tunIPv6 {
+		return pkt
+	}
+	src, ok := IPv6Src(pkt)
+	if !ok || src == local {
+		return pkt
+	}
+	if rw := rewriteIPv6SrcDst(pkt, local, netip.Addr{}); rw != nil {
+		Infof("[ZT] snat %s -> %s (TUN->ZT IPv6)", src, local)
+		return rw
+	}
+	return pkt
+}
+
+// forwardDnat6 is the IPv6 counterpart of forwardDnat: rewrites the destination
+// of an inbound ZT IPv6 packet from any network's assigned IPv6 back to the TUN
+// internal IPv6. Multi-network: scan every joined network's assigned addresses.
+func (a *Adapter) forwardDnat6(pkt []byte) {
+	if a.tunIPv6.IsValid() && a.tunIPv6.Is6() {
+		if dst, ok := IPv6Dst(pkt); ok {
+			for _, cfg := range a.eng.Snapshots() {
+				local := firstAssigned6(cfg.Assigned)
+				if !local.IsValid() || local != dst || local == a.tunIPv6 {
+					continue
+				}
+				if rw := rewriteIPv6SrcDst(pkt, netip.Addr{}, a.tunIPv6); rw != nil {
+					Infof("[ZT] dnat %s -> %s (ZT->TUN IPv6)", local, a.tunIPv6)
 					a.forward(rw)
 					return
 				}
