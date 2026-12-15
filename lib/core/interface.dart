@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/models/zerotier_status.dart';
 
 import 'desktop/model.dart';
 import 'method.dart';
@@ -77,6 +78,8 @@ mixin CoreInterface {
   FutureOr<bool> closeConnections();
 
   FutureOr<bool> resetConnections();
+
+  Future<ZeroTierStatus?> getZeroTierStatus();
 }
 
 abstract class CoreHandlerInterface with CoreInterface {
@@ -370,5 +373,16 @@ abstract class CoreHandlerInterface with CoreInterface {
   @override
   Future<int> getMemory() async {
     return await _invokeMethod<int>(method: CoreMethod.getMemory) ?? 0;
+  }
+
+  @override
+  Future<ZeroTierStatus?> getZeroTierStatus() async {
+    final data = await _invokeMethod<Map<String, dynamic>>(
+      method: CoreMethod.getZeroTierStatus,
+    );
+    if (data == null) {
+      return null;
+    }
+    return ZeroTierStatus.fromJson(Map<String, dynamic>.from(data));
   }
 }
