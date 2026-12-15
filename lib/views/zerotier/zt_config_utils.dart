@@ -48,23 +48,24 @@ String? ztValidateNwid(String raw) {
 List<String> ztNetworkIdsFromConfig(Map<String, dynamic> config) {
   final ids = <String>[];
   final seen = <String>{};
+  void addId(Object? item) {
+    if (item is! String) {
+      return;
+    }
+    final value = item.trim().toLowerCase();
+    if (value.isEmpty || !seen.add(value)) {
+      return;
+    }
+    ids.add(value);
+  }
+
   final rawList = config['network-ids'];
   if (rawList is List) {
     for (final item in rawList) {
-      final value = (item is String ? item : '').trim().toLowerCase();
-      if (value.isNotEmpty && seen.add(value)) {
-        ids.add(value);
-      }
-    }
-  } else {
-    final rawLegacy = config['network-id'];
-    final legacy = (rawLegacy is String ? rawLegacy : '')
-        .trim()
-        .toLowerCase();
-    if (legacy.isNotEmpty) {
-      ids.add(legacy);
+      addId(item);
     }
   }
+  addId(config['network-id']);
   return ids;
 }
 
@@ -206,4 +207,3 @@ Future<void> ztUpdateConfig(
   final encoded = '${jsonEncode(config)}\n';
   await ztWriteFileAtomically(file, utf8.encode(encoded));
 }
-

@@ -19,12 +19,34 @@ void main() {
   });
 
   group('ztNetworkIdsFromConfig', () {
-    test('prefers network-ids, lowercases and dedupes', () {
+    test('merges network-ids then legacy network-id, lowercases and dedupes', () {
       final ids = ztNetworkIdsFromConfig({
-        'network-id': 'legacy',
-        'network-ids': ['0123456789ABCDEF', '0123456789abcdef', ' ', 'fedcba9876543210'],
+        'network-id': 'ABCDEF0123456789',
+        'network-ids': [
+          '0123456789ABCDEF',
+          '0123456789abcdef',
+          ' ',
+          'fedcba9876543210',
+        ],
       });
-      expect(ids, ['0123456789abcdef', 'fedcba9876543210']);
+      expect(
+        ids,
+        [
+          '0123456789abcdef',
+          'fedcba9876543210',
+          'abcdef0123456789',
+        ],
+      );
+    });
+
+    test('dedupes legacy network-id already present in network-ids', () {
+      expect(
+        ztNetworkIdsFromConfig({
+          'network-ids': ['ABCDEF0123456789'],
+          'network-id': 'abcdef0123456789',
+        }),
+        ['abcdef0123456789'],
+      );
     });
 
     test('falls back to legacy network-id', () {

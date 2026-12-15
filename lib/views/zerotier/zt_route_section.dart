@@ -162,7 +162,7 @@ class _ZtRoutePreview extends StatelessWidget {
                   color: colorScheme.outlineVariant.withValues(alpha: 0.5),
                 ),
               ),
-              child: ZtRouteDiagram(mode: mode, large: true),
+              child: ZtRouteDiagram(mode: mode, large: true, animate: true),
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -296,7 +296,7 @@ class _ZtRouteModeCard extends StatelessWidget {
                   : colorScheme.surfaceContainerLowest,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: ZtRouteDiagram(mode: mode),
+            child: ZtRouteDiagram(mode: mode, animate: isSelected),
           ),
         ],
       ),

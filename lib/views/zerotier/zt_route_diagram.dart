@@ -7,11 +7,13 @@ import 'package:flutter/material.dart';
 class ZtRouteDiagram extends StatefulWidget {
   final ZtRouteMode mode;
   final bool large;
+  final bool animate;
 
   const ZtRouteDiagram({
     super.key,
     required this.mode,
     this.large = false,
+    this.animate = false,
   });
 
   @override
@@ -20,7 +22,13 @@ class ZtRouteDiagram extends StatefulWidget {
 
 class _ZtRouteDiagramState extends State<ZtRouteDiagram>
     with SingleTickerProviderStateMixin {
+  static const double _staticProgress = 0.35;
+
   late final AnimationController _controller;
+  bool _reduceMotion = false;
+  bool _tickerEnabled = true;
+  bool _animating = false;
+  _ZtDiagramLayout? _layout;
 
   @override
   void initState() {
@@ -28,27 +36,68 @@ class _ZtRouteDiagramState extends State<ZtRouteDiagram>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2400),
-    )..repeat();
+    );
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final disableAnimations =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (disableAnimations) {
-      _controller
-        ..stop()
-        ..value = 0.35;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
+    _reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    _tickerEnabled = TickerMode.of(context);
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(ZtRouteDiagram oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mode != widget.mode ||
+        oldWidget.large != widget.large ||
+        oldWidget.animate != widget.animate) {
+      _syncAnimation();
     }
+  }
+
+  void _syncAnimation() {
+    final shouldAnimate = widget.animate && !_reduceMotion && _tickerEnabled;
+    if (shouldAnimate) {
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
+    } else if (_controller.isAnimating) {
+      _controller.stop();
+    }
+    _animating = shouldAnimate;
   }
 
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  _ZtDiagramLayout _resolveLayout({
+    required Size size,
+    required ColorScheme colorScheme,
+    required TextDirection textDirection,
+  }) {
+    final cached = _layout;
+    if (cached != null &&
+        cached.mode == widget.mode &&
+        cached.size == size &&
+        cached.large == widget.large &&
+        cached.colorScheme == colorScheme &&
+        cached.textDirection == textDirection) {
+      return cached;
+    }
+    final layout = _ZtDiagramLayout.build(
+      mode: widget.mode,
+      size: size,
+      large: widget.large,
+      colorScheme: colorScheme,
+      textDirection: textDirection,
+    );
+    _layout = layout;
+    return layout;
   }
 
   @override
@@ -61,22 +110,29 @@ class _ZtRouteDiagramState extends State<ZtRouteDiagram>
         final width = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : 280.0;
-        return SizedBox(
-          width: width,
-          height: height,
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, child) {
-              return CustomPaint(
-                painter: ZtRouteDiagramPainter(
-                  mode: widget.mode,
-                  progress: _controller.value,
-                  colorScheme: colorScheme,
-                  textDirection: textDirection,
-                  large: widget.large,
-                ),
-              );
-            },
+        final layout = _resolveLayout(
+          size: Size(width, height),
+          colorScheme: colorScheme,
+          textDirection: textDirection,
+        );
+        return RepaintBoundary(
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, child) {
+                return CustomPaint(
+                  painter: _ZtRouteDiagramPainter(
+                    layout: layout,
+                    progress: _animating
+                        ? _controller.value
+                        : _staticProgress,
+                  ),
+                  willChange: _animating,
+                );
+              },
+            ),
           ),
         );
       },
@@ -84,19 +140,23 @@ class _ZtRouteDiagramState extends State<ZtRouteDiagram>
   }
 }
 
-class ZtRouteDiagramPainter extends CustomPainter {
+class _ZtDiagramLayout {
   final ZtRouteMode mode;
-  final double progress;
+  final Size size;
+  final bool large;
   final ColorScheme colorScheme;
   final TextDirection textDirection;
-  final bool large;
+  final List<_ZtDiagramLinkLayout> links;
+  final List<_ZtDiagramNodeLayout> nodes;
 
-  const ZtRouteDiagramPainter({
+  const _ZtDiagramLayout({
     required this.mode,
-    required this.progress,
+    required this.size,
+    required this.large,
     required this.colorScheme,
     required this.textDirection,
-    required this.large,
+    required this.links,
+    required this.nodes,
   });
 
   static const Map<ZtDiagramNode, Offset> _normalizedCenters = {
@@ -115,12 +175,12 @@ class ZtRouteDiagramPainter extends CustomPainter {
     ZtDiagramNode.intranet: ZtStrings.diagramNodeIntranet,
   };
 
-  Offset _centerOf(ZtDiagramNode node, Size size) {
+  static Offset _centerOf(ZtDiagramNode node, Size size) {
     final normalized = _normalizedCenters[node]!;
     return Offset(normalized.dx * size.width, normalized.dy * size.height);
   }
 
-  Color _accentOf(ZtDiagramNode node) {
+  static Color _accentOf(ZtDiagramNode node, ColorScheme colorScheme) {
     switch (node) {
       case ZtDiagramNode.clash:
         return colorScheme.primary;
@@ -133,7 +193,7 @@ class ZtRouteDiagramPainter extends CustomPainter {
     }
   }
 
-  Color _linkColorOf(ZtDiagramLink link) {
+  static Color _linkColorOf(ZtDiagramLink link, ColorScheme colorScheme) {
     if (link.from == ZtDiagramNode.zerotier ||
         link.to == ZtDiagramNode.zerotier) {
       return colorScheme.tertiary;
@@ -141,7 +201,7 @@ class ZtRouteDiagramPainter extends CustomPainter {
     return colorScheme.primary;
   }
 
-  Path _buildLinkPath(Offset start, Offset end) {
+  static Path _buildLinkPath(Offset start, Offset end) {
     final dx = end.dx - start.dx;
     final dy = end.dy - start.dy;
     final path = Path()..moveTo(start.dx, start.dy);
@@ -168,104 +228,97 @@ class ZtRouteDiagramPainter extends CustomPainter {
     return path;
   }
 
-  void _drawDashedPath(
-    Canvas canvas,
-    Path path,
-    Paint paint, {
+  static List<Path> _buildDashSegments(
+    List<PathMetric> metrics, {
     required double dash,
     required double gap,
   }) {
-    for (final metric in path.computeMetrics()) {
+    final segments = <Path>[];
+    for (final metric in metrics) {
       var distance = 0.0;
       while (distance < metric.length) {
         final next = math.min(distance + dash, metric.length);
-        canvas.drawPath(metric.extractPath(distance, next), paint);
+        segments.add(metric.extractPath(distance, next));
         distance += dash + gap;
       }
     }
+    return List<Path>.unmodifiable(segments);
   }
 
-  void _drawAnimatedDots(
-    Canvas canvas,
-    Path path,
-    Color color, {
-    required double radius,
-    required int dotCount,
+  static _ZtDiagramLayout build({
+    required ZtRouteMode mode,
+    required Size size,
+    required bool large,
+    required ColorScheme colorScheme,
+    required TextDirection textDirection,
   }) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    for (final metric in path.computeMetrics()) {
-      if (metric.length <= 0) {
-        continue;
-      }
-      for (var index = 0; index < dotCount; index++) {
-        final fraction = (progress + index / dotCount) % 1.0;
-        final tangent = metric.getTangentForOffset(metric.length * fraction);
-        if (tangent == null) {
-          continue;
-        }
-        canvas.drawCircle(tangent.position, radius, paint);
-      }
-    }
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final links = buildZtDiagramLinks(mode);
+    final diagramLinks = buildZtDiagramLinks(mode);
     final activeNodes = activeZtDiagramNodes(mode);
     final baseStrokeWidth = large ? 2.4 : 1.7;
+    final linkLayouts = <_ZtDiagramLinkLayout>[];
 
-    for (final link in links) {
+    for (final link in diagramLinks) {
       final path = _buildLinkPath(
         _centerOf(link.from, size),
         _centerOf(link.to, size),
       );
+      final metrics = path.computeMetrics().toList(growable: false);
       if (link.kind == ZtDiagramLinkKind.inactive) {
         final inactivePaint = Paint()
           ..color = colorScheme.outline.withValues(alpha: 0.35)
           ..style = PaintingStyle.stroke
           ..strokeWidth = baseStrokeWidth * 0.75
           ..strokeCap = StrokeCap.round;
-        _drawDashedPath(
-          canvas,
-          path,
-          inactivePaint,
-          dash: large ? 6 : 4,
-          gap: large ? 5 : 4,
+        linkLayouts.add(
+          _ZtDiagramLinkLayout(
+            path: path,
+            linePaths: _buildDashSegments(
+              metrics,
+              dash: large ? 6 : 4,
+              gap: large ? 5 : 4,
+            ),
+            metrics: metrics,
+            linePaint: inactivePaint,
+            glowPaint: null,
+            dotPaint: null,
+            dotRadius: 0,
+            dotCount: 0,
+          ),
         );
         continue;
       }
-      final color = _linkColorOf(link);
+      final color = _linkColorOf(link, colorScheme);
       final isSecondary = link.kind == ZtDiagramLinkKind.secondary;
       final glowPaint = Paint()
         ..color = color.withValues(alpha: isSecondary ? 0.08 : 0.14)
         ..style = PaintingStyle.stroke
         ..strokeWidth = baseStrokeWidth * 2.8
         ..strokeCap = StrokeCap.round;
-      canvas.drawPath(path, glowPaint);
       final corePaint = Paint()
         ..color = color.withValues(alpha: isSecondary ? 0.55 : 0.85)
         ..style = PaintingStyle.stroke
         ..strokeWidth = baseStrokeWidth
         ..strokeCap = StrokeCap.round;
-      if (link.dashed || isSecondary) {
-        _drawDashedPath(
-          canvas,
-          path,
-          corePaint,
-          dash: large ? 7 : 5,
-          gap: large ? 5 : 4,
-        );
-      } else {
-        canvas.drawPath(path, corePaint);
-      }
-      _drawAnimatedDots(
-        canvas,
-        path,
-        color,
-        radius: large ? 3.2 : 2.4,
-        dotCount: isSecondary ? 2 : 3,
+      final isDashed = link.dashed || isSecondary;
+      linkLayouts.add(
+        _ZtDiagramLinkLayout(
+          path: path,
+          linePaths: isDashed
+              ? _buildDashSegments(
+                  metrics,
+                  dash: large ? 7 : 5,
+                  gap: large ? 5 : 4,
+                )
+              : List<Path>.unmodifiable([path]),
+          metrics: metrics,
+          linePaint: corePaint,
+          glowPaint: glowPaint,
+          dotPaint: Paint()
+            ..color = color
+            ..style = PaintingStyle.fill,
+          dotRadius: large ? 3.2 : 2.4,
+          dotCount: isSecondary ? 2 : 3,
+        ),
       );
     }
 
@@ -273,9 +326,10 @@ class ZtRouteDiagramPainter extends CustomPainter {
     final horizontalPadding = large ? 10.0 : 7.0;
     final verticalPadding = large ? 6.0 : 4.0;
     final cornerRadius = large ? 11.0 : 8.0;
+    final nodeLayouts = <_ZtDiagramNodeLayout>[];
     for (final node in ZtDiagramNode.values) {
       final isActive = activeNodes.contains(node);
-      final accent = _accentOf(node);
+      final accent = _accentOf(node, colorScheme);
       final label = _nodeLabels[node]!;
       final textColor = isActive
           ? colorScheme.onSurface
@@ -304,13 +358,8 @@ class ZtRouteDiagramPainter extends CustomPainter {
         rawCenter.dx.clamp(minX, maxX).toDouble(),
         rawCenter.dy.clamp(minY, maxY).toDouble(),
       );
-      final rect = Rect.fromCenter(
-        center: center,
-        width: width,
-        height: height,
-      );
       final rrect = RRect.fromRectAndRadius(
-        rect,
+        Rect.fromCenter(center: center, width: width, height: height),
         Radius.circular(cornerRadius),
       );
       final fillPaint = Paint()
@@ -323,24 +372,117 @@ class ZtRouteDiagramPainter extends CustomPainter {
             : colorScheme.outlineVariant)
         ..style = PaintingStyle.stroke
         ..strokeWidth = isActive ? 1.4 : 1;
-      canvas.drawRRect(rrect, fillPaint);
-      canvas.drawRRect(rrect, borderPaint);
-      textPainter.paint(
-        canvas,
-        Offset(
-          center.dx - textPainter.width / 2,
-          center.dy - textPainter.height / 2,
+      nodeLayouts.add(
+        _ZtDiagramNodeLayout(
+          rrect: rrect,
+          textPainter: textPainter,
+          textOffset: Offset(
+            center.dx - textPainter.width / 2,
+            center.dy - textPainter.height / 2,
+          ),
+          fillPaint: fillPaint,
+          borderPaint: borderPaint,
         ),
       );
+    }
+
+    return _ZtDiagramLayout(
+      mode: mode,
+      size: size,
+      large: large,
+      colorScheme: colorScheme,
+      textDirection: textDirection,
+      links: List<_ZtDiagramLinkLayout>.unmodifiable(linkLayouts),
+      nodes: List<_ZtDiagramNodeLayout>.unmodifiable(nodeLayouts),
+    );
+  }
+}
+
+class _ZtDiagramLinkLayout {
+  final Path path;
+  final List<Path> linePaths;
+  final List<PathMetric> metrics;
+  final Paint linePaint;
+  final Paint? glowPaint;
+  final Paint? dotPaint;
+  final double dotRadius;
+  final int dotCount;
+
+  const _ZtDiagramLinkLayout({
+    required this.path,
+    required this.linePaths,
+    required this.metrics,
+    required this.linePaint,
+    required this.glowPaint,
+    required this.dotPaint,
+    required this.dotRadius,
+    required this.dotCount,
+  });
+}
+
+class _ZtDiagramNodeLayout {
+  final RRect rrect;
+  final TextPainter textPainter;
+  final Offset textOffset;
+  final Paint fillPaint;
+  final Paint borderPaint;
+
+  const _ZtDiagramNodeLayout({
+    required this.rrect,
+    required this.textPainter,
+    required this.textOffset,
+    required this.fillPaint,
+    required this.borderPaint,
+  });
+}
+
+class _ZtRouteDiagramPainter extends CustomPainter {
+  final _ZtDiagramLayout layout;
+  final double progress;
+
+  const _ZtRouteDiagramPainter({
+    required this.layout,
+    required this.progress,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final link in layout.links) {
+      final glowPaint = link.glowPaint;
+      if (glowPaint != null) {
+        canvas.drawPath(link.path, glowPaint);
+      }
+      for (final segment in link.linePaths) {
+        canvas.drawPath(segment, link.linePaint);
+      }
+      final dotPaint = link.dotPaint;
+      if (dotPaint != null) {
+        for (final metric in link.metrics) {
+          if (metric.length <= 0) {
+            continue;
+          }
+          for (var index = 0; index < link.dotCount; index++) {
+            final fraction = (progress + index / link.dotCount) % 1.0;
+            final tangent = metric.getTangentForOffset(
+              metric.length * fraction,
+            );
+            if (tangent == null) {
+              continue;
+            }
+            canvas.drawCircle(tangent.position, link.dotRadius, dotPaint);
+          }
+        }
+      }
+    }
+    for (final node in layout.nodes) {
+      canvas.drawRRect(node.rrect, node.fillPaint);
+      canvas.drawRRect(node.rrect, node.borderPaint);
+      node.textPainter.paint(canvas, node.textOffset);
     }
   }
 
   @override
-  bool shouldRepaint(covariant ZtRouteDiagramPainter oldDelegate) {
-    return oldDelegate.mode != mode ||
-        oldDelegate.progress != progress ||
-        oldDelegate.large != large ||
-        oldDelegate.textDirection != textDirection ||
-        oldDelegate.colorScheme != colorScheme;
+  bool shouldRepaint(covariant _ZtRouteDiagramPainter oldDelegate) {
+    return oldDelegate.layout != layout || oldDelegate.progress != progress;
   }
 }

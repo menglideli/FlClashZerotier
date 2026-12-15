@@ -71,7 +71,8 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
   String? _nwidSaveFeedback;
 
   bool _useCustomPlanet = false;
-  bool _planetDirty = false;
+  bool _appliedUseCustomPlanet = false;
+  bool _planetFileDirty = false;
   int _planetFileSize = -1;
   bool _planetBusy = false;
   String? _planetBusyLabel;
@@ -164,6 +165,8 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
           : -1;
       final rawRouteMode = config['route-mode'];
       final rawCustomPlanet = config['use-custom-planet'];
+      final loadedUseCustomPlanet =
+          rawCustomPlanet is bool ? rawCustomPlanet : false;
       if (!mounted) {
         return;
       }
@@ -172,7 +175,9 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
         _routeMode = ztNormalizeRouteMode(
           rawRouteMode is String ? rawRouteMode : null,
         );
-        _useCustomPlanet = rawCustomPlanet is bool ? rawCustomPlanet : false;
+        _useCustomPlanet = loadedUseCustomPlanet;
+        _appliedUseCustomPlanet = loadedUseCustomPlanet;
+        _planetFileDirty = false;
         _planetFileSize = planetSize;
         _savedNetworkIds = List<String>.from(ids);
         _loading = false;
@@ -247,8 +252,15 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
     }
   }
 
+  bool get _planetRestartNeeded {
+    if (_useCustomPlanet != _appliedUseCustomPlanet) {
+      return true;
+    }
+    return _useCustomPlanet && _planetFileDirty;
+  }
+
   bool get _isConfigDirty {
-    if (_planetDirty) {
+    if (_planetRestartNeeded) {
       return true;
     }
     final status = _status;
@@ -474,15 +486,28 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
       throw error;
     }
     final planetFile = await _planetFile();
+    final hadPlanetFile = await planetFile.exists();
+    final previousBytes = hadPlanetFile ? await planetFile.readAsBytes() : null;
     await ztWriteFileAtomically(planetFile, bytes);
-    await _enqueueConfigWrite(() async {
-      final file = await _configFile();
-      await ztUpdateConfig(file, (config) {
-        config['use-custom-planet'] = true;
+    try {
+      await _enqueueConfigWrite(() async {
+        final file = await _configFile();
+        await ztUpdateConfig(file, (config) {
+          config['use-custom-planet'] = true;
+        });
       });
-    });
+    } catch (_) {
+      try {
+        if (previousBytes != null) {
+          await ztWriteFileAtomically(planetFile, previousBytes);
+        } else {
+          await planetFile.safeDelete();
+        }
+      } catch (_) {}
+      rethrow;
+    }
     _useCustomPlanet = true;
-    _planetDirty = true;
+    _planetFileDirty = true;
     _planetFileSize = bytes.length;
   }
 
@@ -503,7 +528,6 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
         }
         setState(() {
           _useCustomPlanet = false;
-          _planetDirty = true;
         });
         unawaited(_refreshStatus());
       } catch (error) {
@@ -535,7 +559,6 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
       }
       setState(() {
         _useCustomPlanet = true;
-        _planetDirty = true;
       });
       unawaited(_refreshStatus());
     } catch (error) {
@@ -695,21 +718,44 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
       return;
     }
     try {
-      final file = await _planetFile();
-      await file.safeDelete();
+      final previousUseCustomPlanet = _useCustomPlanet;
       await _enqueueConfigWrite(() async {
         final configFile = await _configFile();
         await ztUpdateConfig(configFile, (config) {
           config['use-custom-planet'] = false;
         });
       });
+      final file = await _planetFile();
+      try {
+        await file.safeDelete();
+      } catch (_) {
+        if (previousUseCustomPlanet) {
+          var restored = true;
+          try {
+            await _enqueueConfigWrite(() async {
+              final configFile = await _configFile();
+              await ztUpdateConfig(configFile, (config) {
+                config['use-custom-planet'] = true;
+              });
+            });
+          } catch (_) {
+            restored = false;
+          }
+          if (!restored && mounted) {
+            setState(() {
+              _useCustomPlanet = false;
+            });
+          }
+        }
+        rethrow;
+      }
       if (!mounted) {
         return;
       }
       setState(() {
         _planetFileSize = -1;
         _useCustomPlanet = false;
-        _planetDirty = true;
+        _planetFileDirty = false;
       });
       globalState.showMessage(
         title: ZtStrings.planetDialogTitle,
@@ -753,7 +799,8 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
       }
       setState(() {
         _restarting = false;
-        _planetDirty = false;
+        _appliedUseCustomPlanet = _useCustomPlanet;
+        _planetFileDirty = false;
       });
       context.showSnackBar(ZtStrings.restartRequested);
       await Future<void>.delayed(const Duration(milliseconds: 800));
