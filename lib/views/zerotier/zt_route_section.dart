@@ -95,7 +95,7 @@ class ZtRouteModeSection extends StatelessWidget {
 class _ZtRoutePreview extends StatelessWidget {
   final ZtRouteMode mode;
 
-  const _ZtRoutePreview({super.key, required this.mode});
+  const _ZtRoutePreview({required this.mode});
 
   @override
   Widget build(BuildContext context) {
@@ -197,7 +197,6 @@ class _ZtLegendItem extends StatelessWidget {
   final bool dashed;
 
   const _ZtLegendItem({
-    super.key,
     required this.color,
     required this.label,
     this.dashed = false,
@@ -235,7 +234,6 @@ class _ZtRouteModeCard extends StatelessWidget {
   final VoidCallback onPressed;
 
   const _ZtRouteModeCard({
-    super.key,
     required this.mode,
     required this.isSelected,
     required this.enabled,

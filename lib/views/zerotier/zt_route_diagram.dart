@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
 
 import 'package:fl_clash/views/zerotier/zt_route_mode.dart';
 import 'package:fl_clash/views/zerotier/zt_strings.dart';

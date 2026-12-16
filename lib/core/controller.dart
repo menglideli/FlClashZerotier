@@ -244,8 +244,8 @@ class CoreController {
     return _interface.clearEffect(profileId);
   }
 
-  Future<ZeroTierStatus?> getZeroTierStatus() async {
-    return await _interface.getZeroTierStatus();
+  Future<ZeroTierStatus?> getZeroTierStatus() {
+    return _interface.getZeroTierStatus();
   }
 }
 

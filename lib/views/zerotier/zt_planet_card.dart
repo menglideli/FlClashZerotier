@@ -11,7 +11,7 @@ Future<String?> showZtPlanetUrlDialog(BuildContext context) {
 }
 
 class _ZtPlanetUrlDialog extends StatefulWidget {
-  const _ZtPlanetUrlDialog({super.key});
+  const _ZtPlanetUrlDialog();
 
   @override
   State<_ZtPlanetUrlDialog> createState() => _ZtPlanetUrlDialogState();

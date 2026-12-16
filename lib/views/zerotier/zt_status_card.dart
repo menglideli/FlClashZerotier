@@ -320,7 +320,7 @@ String ztEngineStateLabel(String state) {
 class _ZtNetworkStatusTile extends StatelessWidget {
   final ZeroTierNetworkStatus network;
 
-  const _ZtNetworkStatusTile({super.key, required this.network});
+  const _ZtNetworkStatusTile({required this.network});
 
   @override
   Widget build(BuildContext context) {
@@ -474,7 +474,6 @@ class _ZtPill extends StatelessWidget {
   final Color color;
 
   const _ZtPill({
-    super.key,
     required this.icon,
     required this.label,
     required this.color,
@@ -510,7 +509,7 @@ class _ZtPill extends StatelessWidget {
 class _ZtMetaChip extends StatelessWidget {
   final String label;
 
-  const _ZtMetaChip({super.key, required this.label});
+  const _ZtMetaChip({required this.label});
 
   @override
   Widget build(BuildContext context) {
