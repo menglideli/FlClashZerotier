@@ -1,4 +1,4 @@
-## Unreleased
+## v0.9.2
 
 - ZeroTier: add read-only status API and idle frame-poll backoff
 
