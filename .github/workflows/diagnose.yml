@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   analyze:
@@ -31,17 +31,13 @@ jobs:
         run: |
           flutter analyze --no-fatal-infos > analyze.log 2>&1 || true
           tail -200 analyze.log
-          {
-            echo '### Analyze log'
-            echo '```'
-            tail -200 analyze.log
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: analyze-log
-          path: analyze.log
-          if-no-files-found: warn
+      - name: Publish log branch
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B diag-log
+          git add -f analyze.log
+          git commit -m "ci: analyze log" || true
+          git push -f origin diag-log
