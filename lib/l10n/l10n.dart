@@ -394,6 +394,91 @@ class AppLocalizations {
     );
   }
 
+  /// `Office mode`
+  String get officeMode {
+    return Intl.message('Office mode', name: 'officeMode', desc: '', args: []);
+  }
+
+  /// `Pause the VPN while using selected apps`
+  String get officeModeDesc {
+    return Intl.message(
+      'Pause the VPN while using selected apps',
+      name: 'officeModeDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `All apps temporarily lose VPN and ZeroTier routing. The VPN resumes about 1.5 seconds after you leave the selected apps.`
+  String get officeModeHint {
+    return Intl.message(
+      'All apps temporarily lose VPN and ZeroTier routing. The VPN resumes about 1.5 seconds after you leave the selected apps.',
+      name: 'officeModeHint',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Allow usage access`
+  String get officeAccess {
+    return Intl.message(
+      'Allow usage access',
+      name: 'officeAccess',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Required to detect the foreground app. Usage history is neither stored nor uploaded.`
+  String get officeAccessDesc {
+    return Intl.message(
+      'Required to detect the foreground app. Usage history is neither stored nor uploaded.',
+      name: 'officeAccessDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Off · Your selection is saved but inactive`
+  String get officeDisabled {
+    return Intl.message(
+      'Off · Your selection is saved but inactive',
+      name: 'officeDisabled',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Select at least one app below`
+  String get officeChoose {
+    return Intl.message(
+      'Select at least one app below',
+      name: 'officeChoose',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Could not update office mode. Tap to retry.`
+  String get officeError {
+    return Intl.message(
+      'Could not update office mode. Tap to retry.',
+      name: 'officeError',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Office mode · VPN paused`
+  String get officePaused {
+    return Intl.message(
+      'Office mode · VPN paused',
+      name: 'officePaused',
+      desc: '',
+      args: [],
+    );
+  }
+
   /// `AccessControl`
   String get accessControl {
     return Intl.message(

@@ -429,6 +429,21 @@ class MessageLookup extends MessageLookupByLibrary {
     "nullProfileDesc": MessageLookupByLibrary.simpleMessage("没有配置文件,请先添加配置文件"),
     "nullTip": m19,
     "numberTip": m20,
+    "officeAccess": MessageLookupByLibrary.simpleMessage("授予使用情况访问权限"),
+    "officeAccessDesc": MessageLookupByLibrary.simpleMessage(
+      "用于识别前台应用。使用记录仅在本机处理，不保存、不上传。",
+    ),
+    "officeChoose": MessageLookupByLibrary.simpleMessage("请在下方勾选办公应用"),
+    "officeDisabled": MessageLookupByLibrary.simpleMessage(
+      "当前已关闭，勾选只保存名单，不会暂停 VPN",
+    ),
+    "officeError": MessageLookupByLibrary.simpleMessage("办公模式设置失败，点击重试"),
+    "officeMode": MessageLookupByLibrary.simpleMessage("办公模式"),
+    "officeModeDesc": MessageLookupByLibrary.simpleMessage("使用指定应用时自动暂停 VPN"),
+    "officeModeHint": MessageLookupByLibrary.simpleMessage(
+      "暂停期间，所有应用都会暂时断开 VPN 和 ZeroTier。离开勾选的应用约 1.5 秒后自动恢复。",
+    ),
+    "officePaused": MessageLookupByLibrary.simpleMessage("办公模式 · VPN 已暂停"),
     "onDemand": MessageLookupByLibrary.simpleMessage("按需运行"),
     "onDemandDesc": MessageLookupByLibrary.simpleMessage("配置程序特定场景运行状态"),
     "onlyIcon": MessageLookupByLibrary.simpleMessage("仅图标"),

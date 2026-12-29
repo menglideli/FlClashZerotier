@@ -114,6 +114,12 @@ object ServiceController {
         runTimeMillis = 0L
     }
 
+    suspend fun setOfficePaused(paused: Boolean) = lock.withLock {
+        val current = binding ?: return@withLock
+        if (runTimeMillis == 0L || current.component != VpnService::class.intent.component) return@withLock
+        current.useService { (it as VpnService).setOfficePaused(paused) }.getOrThrow()
+    }
+
     suspend fun isVpnServiceActive(): Boolean = lock.withLock {
         runTimeMillis != 0L && binding?.component == VpnService::class.intent.component
     }

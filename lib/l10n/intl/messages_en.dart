@@ -617,6 +617,29 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "nullTip": m19,
     "numberTip": m20,
+    "officeAccess": MessageLookupByLibrary.simpleMessage("Allow usage access"),
+    "officeAccessDesc": MessageLookupByLibrary.simpleMessage(
+      "Required to detect the foreground app. Usage history is neither stored nor uploaded.",
+    ),
+    "officeChoose": MessageLookupByLibrary.simpleMessage(
+      "Select at least one app below",
+    ),
+    "officeDisabled": MessageLookupByLibrary.simpleMessage(
+      "Off · Your selection is saved but inactive",
+    ),
+    "officeError": MessageLookupByLibrary.simpleMessage(
+      "Could not update office mode. Tap to retry.",
+    ),
+    "officeMode": MessageLookupByLibrary.simpleMessage("Office mode"),
+    "officeModeDesc": MessageLookupByLibrary.simpleMessage(
+      "Pause the VPN while using selected apps",
+    ),
+    "officeModeHint": MessageLookupByLibrary.simpleMessage(
+      "All apps temporarily lose VPN and ZeroTier routing. The VPN resumes about 1.5 seconds after you leave the selected apps.",
+    ),
+    "officePaused": MessageLookupByLibrary.simpleMessage(
+      "Office mode · VPN paused",
+    ),
     "onDemand": MessageLookupByLibrary.simpleMessage("On Demand"),
     "onDemandDesc": MessageLookupByLibrary.simpleMessage(
       "Configure the program running state for specific scenarios",

@@ -12,6 +12,7 @@ import 'package:fl_clash/views/application_setting.dart';
 import 'package:fl_clash/views/backup_and_restore.dart';
 import 'package:fl_clash/views/config/config.dart';
 import 'package:fl_clash/views/hotkey.dart';
+import 'package:fl_clash/views/office_mode.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,6 +80,13 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         if (system.isDesktop) const _HotkeyItem(),
         if (system.isWindows) const _LoopbackItem(),
         if (system.isAndroid) const _AccessItem(),
+        if (system.isAndroid)
+          ListItem.open(
+            leading: const Icon(Icons.work_outline),
+            title: Text(context.appLocalizations.officeMode),
+            subtitle: Text(context.appLocalizations.officeModeDesc),
+            widget: const OfficeModeView(),
+          ),
         const _ConfigItem(),
         const _AdvancedConfigItem(),
         const _SettingItem(),

@@ -51,6 +51,11 @@ func newFlowRouter(tunFd int, eng *zerotier.Engine, tunIPv4, tunIPv6 netip.Addr)
 	if err != nil {
 		return nil, err
 	}
+	if err := unix.SetNonblock(fds[0], true); err != nil {
+		_ = unix.Close(fds[0])
+		_ = unix.Close(fds[1])
+		return nil, err
+	}
 	for _, fd := range fds {
 		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_SNDBUF, pumpSockBuf)
 		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, pumpSockBuf)
@@ -171,10 +176,12 @@ func (f *flowRouter) shutdown() {
 		close(f.stopCh)
 		_ = f.tunFile.Close()
 		_ = f.mihomoSock.Close()
-		f.wg.Wait()
-		if f.eng != nil {
-			f.eng.Stop()
-		}
-		log.Infoln("[TUN] flow router stopped")
+		go func() {
+			f.wg.Wait()
+			if f.eng != nil {
+				f.eng.Stop()
+			}
+			log.Infoln("[TUN] flow router stopped")
+		}()
 	})
 }

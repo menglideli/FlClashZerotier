@@ -20,7 +20,17 @@ import (
 // stopper 抽象 pump 与 flowRouter 的关闭接口（tun.go 统一收尾）。
 type stopper interface{ shutdown() }
 
-func Start(fd int, stack string, address, dns string, protect func(int)) *sing_tun.Listener {
+type Listener struct {
+	*sing_tun.Listener
+	path stopper
+}
+
+func (l *Listener) Close() error {
+	l.path.shutdown()
+	return l.Listener.Close()
+}
+
+func Start(fd int, stack string, address, dns string, protect func(int)) *Listener {
 	var prefix4 []netip.Prefix
 	var prefix6 []netip.Prefix
 	tunStack, ok := constant.StackTypeMapping[strings.ToLower(stack)]
@@ -87,12 +97,6 @@ func Start(fd int, stack string, address, dns string, protect func(int)) *sing_t
 	zerotier.SetActiveRouteMode(ztMode)
 
 	if cfg != nil && cfg.Enabled() && ztMode != zerotier.RouteModeClash {
-		// P0-3: FlClash 的 TUN 拆除是异步的——handleStopTun 关闭 sing_tun
-		// listener 后，flowRouter 的 mihomoLoop 才从 goroutine 里触发
-		// eng.Stop()。若新 StartEngine 抢先执行，会幂等拿到 RUNNING 的旧
-		// engine，随后旧 flowRouter 的 shutdown 把它停掉，新 flowRouter
-		// 就挂在一个已停止的 engine 上。先同步等旧 engine 彻底释放。
-		// 超时（3s）后若 engine 仍 RUNNING，StartEngine 按幂等语义返回它。
 		zerotier.WaitEngineStopped(3 * time.Second)
 		if eng, err := zerotier.StartEngine(*cfg, protect, home); err != nil {
 			log.Warnln("TUN zerotier engine:", err)
@@ -138,8 +142,5 @@ func Start(fd int, stack string, address, dns string, protect func(int)) *sing_t
 		return nil
 	}
 
-	// sing_tun 启动成功后，真实 TUN fd 归数据面所有；
-	// listener.Close() 会关闭 socketpair 的 mihomo 端，数据面随即自清理。
-
-	return listener
+	return &Listener{Listener: listener, path: dp}
 }

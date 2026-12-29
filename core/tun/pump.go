@@ -41,7 +41,11 @@ func newPump(tunFd int) (*pump, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	// 增大两端缓冲，减少 DGRAM 背压丢包
+	if err := unix.SetNonblock(fds[0], true); err != nil {
+		_ = unix.Close(fds[0])
+		_ = unix.Close(fds[1])
+		return nil, 0, err
+	}
 	for _, fd := range fds {
 		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_SNDBUF, pumpSockBuf)
 		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, pumpSockBuf)

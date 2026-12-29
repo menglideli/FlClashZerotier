@@ -18,7 +18,6 @@ import (
 	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/dns"
-	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel"
 	"golang.org/x/sync/semaphore"
@@ -44,7 +43,7 @@ func init() {
 var eventListener unsafe.Pointer
 
 type TunHandler struct {
-	listener *sing_tun.Listener
+	listener *t.Listener
 	callback unsafe.Pointer
 
 	limit *semaphore.Weighted

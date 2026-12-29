@@ -68,8 +68,17 @@ internal class NotificationModule(
                 },
                 ServiceConfig.notificationParams,
                 screenFlow,
-            ) { _, params, screenOn ->
-                params.takeIf { screenOn }?.extended
+                ServiceConfig.officePaused,
+            ) { _, params, screenOn, paused ->
+                when {
+                    paused -> ExtendedNotificationParams(
+                        params.title,
+                        params.stopText,
+                        service.getString(R.string.office_paused),
+                    )
+                    screenOn -> params.extended
+                    else -> null
+                }
             }.filterNotNull()
                 .distinctUntilChanged()
                 .collect(::update)

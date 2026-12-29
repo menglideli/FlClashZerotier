@@ -284,6 +284,21 @@ class VpnService : SystemVpnService(), ManagedService {
         }
     }
 
+    fun setOfficePaused(paused: Boolean) {
+        if (paused == ServiceConfig.officePaused.value) return
+        if (paused) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && (isAlwaysOn || isLockdownEnabled)) {
+                return
+            }
+            stopTun()
+            releaseKeepAliveLocks()
+        } else {
+            refreshKeepAliveLocks()
+            handleStart(requireNotNull(ServiceConfig.vpnOptions))
+        }
+        ServiceConfig.setOfficePaused(paused)
+    }
+
     override fun stop() {
         try {
             cleanup()
@@ -293,6 +308,7 @@ class VpnService : SystemVpnService(), ManagedService {
     }
 
     private fun cleanup() {
+        ServiceConfig.setOfficePaused(false)
         releaseKeepAliveLocks()
         try {
             modules.stop()
