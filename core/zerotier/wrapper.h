@@ -120,7 +120,7 @@ uint64_t flclashtier_zt_snapshot_export_at(int idx, flclashtier_zt_snapshot* out
 // Go creates the UDP socket (so it can VpnService.protect() the fd on
 // Android), then hands the raw fd to C. C holds only an int, not a Go
 // pointer, so cgo pointer rules are satisfied.
-void flclashtier_zt_set_socket_fd(int fd);
+void flclashtier_zt_set_socket_fds(int fd, int fd6);
 int  flclashtier_zt_get_socket_fd(void);
 
 // Feed a received UDP payload (remoteAddress + data) into ZT_Node_processWirePacket.

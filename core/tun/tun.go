@@ -34,7 +34,7 @@ func Start(fd int, stack string, address, dns string, protect func(int)) *sing_t
 		}
 		prefix, err := netip.ParsePrefix(a)
 		if err != nil {
-			log.Errorln("TUN:", err)
+			log.Errorln("TUN: %T", err)
 			return nil
 		}
 		if prefix.Addr().Is4() {
@@ -79,7 +79,7 @@ func Start(fd int, stack string, address, dns string, protect func(int)) *sing_t
 	ztMode := zerotier.RouteModeClash
 	cfg, cfgErr := zerotier.LoadConfig(home)
 	if cfgErr != nil {
-		log.Warnln("TUN zerotier config:", cfgErr)
+		log.Warnln("TUN zerotier config: %T", cfgErr)
 	} else if cfg.Enabled() {
 		ztMode = cfg.RouteMode
 	}
@@ -95,20 +95,20 @@ func Start(fd int, stack string, address, dns string, protect func(int)) *sing_t
 		// 超时（3s）后若 engine 仍 RUNNING，StartEngine 按幂等语义返回它。
 		zerotier.WaitEngineStopped(3 * time.Second)
 		if eng, err := zerotier.StartEngine(*cfg, protect, home); err != nil {
-			log.Warnln("TUN zerotier engine:", err)
+			log.Warnln("TUN zerotier engine: %T", err)
 		} else if fr, err := newFlowRouter(fd, eng, tunIPv4, tunIPv6); err != nil {
-			log.Warnln("TUN flow router:", err)
+			log.Warnln("TUN flow router: %T", err)
 			eng.Stop()
 		} else {
 			dp = fr
 			mihomoFd = fr.mihomoFd
-			log.Infoln("TUN: ZeroTier flow router active (networks [%s] route-mode %s)", strings.Join(cfg.AllNetworkIDs(), ", "), ztMode)
+			log.Infoln("TUN: ZeroTier flow router active (networks %d route-mode %s)", len(cfg.AllNetworkIDs()), ztMode)
 		}
 	}
 	if mihomoFd == 0 {
 		p, mfd, err := newPump(fd)
 		if err != nil {
-			log.Errorln("TUN pump create:", err)
+			log.Errorln("TUN pump create: %T", err)
 			return nil
 		}
 		dp = p
@@ -131,7 +131,7 @@ func Start(fd int, stack string, address, dns string, protect func(int)) *sing_t
 	listener, err := sing_tun.New(options, tunnel.Tunnel)
 
 	if err != nil {
-		log.Errorln("TUN:", err)
+		log.Errorln("TUN: %T", err)
 		// sing_tun 尚未接管 mihomoFd（New 失败），必须显式关闭，否则泄漏。
 		_ = unix.Close(mihomoFd)
 		dp.shutdown()

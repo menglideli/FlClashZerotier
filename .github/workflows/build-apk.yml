@@ -16,7 +16,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: "Guard: no legacy package name leftovers"
         # 2026-08-16: rebrand 漏改 proguard-rules.pro → R8 混淆 Gson 模型类 →
@@ -37,6 +39,9 @@ jobs:
             exit 1
           fi
           echo "OK: no legacy package name leftovers"
+
+      - name: Verify pinned ZeroTier Android archive
+        run: echo "539e151c1369107de5ada86c218b6b4c219b7bb9badae9174d4b55f27895eede  core/zerotier/lib/libzerotiercore-android.a" | sha256sum --check -
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -64,7 +69,6 @@ jobs:
         # FlClashTier: 用固定发布签名签 APK（否则回落 debug 签名 + .dev 包名，
         # 每次 CI 构建的密钥都不同，无法覆盖安装）。android/.gitignore 已忽略
         # *.jks 和 local.properties；密钥与密码存在仓库 Secrets 里。
-        # 缺 secret 时仅警告不失败，保持与旧行为兼容。
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
@@ -72,9 +76,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEY_STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "::error::Release signing credentials are required for tags."
+              exit 1
+            fi
             echo "::warning::Signing secrets missing; APK will use debug signing (com.flclashtier.dev) and cannot overwrite-install."
             exit 0
           fi
+          umask 077
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/keystore.jks
           {
             echo "storePassword=$KEY_STORE_PASSWORD"
@@ -92,6 +101,12 @@ jobs:
           fi
           ls -lh build/app/outputs/flutter-apk/
 
+      - name: Verify VPN wake lock permission
+        run: |
+          for apk in build/app/outputs/flutter-apk/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$apk" | grep -F "name='android.permission.WAKE_LOCK'" || exit 1
+          done
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -99,8 +114,18 @@ jobs:
           path: build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
 
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: flclashtier-apk
+          path: build/app/outputs/flutter-apk
       - name: Publish Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: build/app/outputs/flutter-apk/*.apk

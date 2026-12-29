@@ -52,6 +52,8 @@ const (
 	ShadowQuic
 	OpenVPN
 	Tailscale
+	ZeroTier
+	EasyTier
 	GostRelay
 )
 
@@ -235,6 +237,10 @@ func (at AdapterType) String() string {
 		return "OpenVPN"
 	case Tailscale:
 		return "Tailscale"
+	case ZeroTier:
+		return "ZeroTier"
+	case EasyTier:
+		return "EasyTier"
 	case GostRelay:
 		return "GostRelay"
 	case Relay:

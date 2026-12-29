@@ -136,7 +136,7 @@ class ZtStrings {
   static const String planetUrlDialogTitle = '从 URL 导入 Planet';
   static const String planetUrlHint = 'https://example.com/planet';
   static const String planetUrlRequiredError = '请输入 planet 文件 URL';
-  static const String planetUrlInvalidError = '请输入有效的 http/https 地址';
+  static const String planetUrlInvalidError = '请输入不含账号密码的 HTTPS 文件直链';
 
   static const String usageStepsTitle = '使用步骤';
   static const List<String> usageSteps = [

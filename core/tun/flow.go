@@ -77,6 +77,7 @@ func newFlowRouter(tunFd int, eng *zerotier.Engine, tunIPv4, tunIPv6 netip.Addr)
 
 // tunLoop: 真实 TUN → 按 managed routes 分流 → ZT / mihomo
 func (f *flowRouter) tunLoop() {
+	defer f.shutdown()
 	defer f.wg.Done()
 	buf := make([]byte, flowBufSize)
 	for {
@@ -85,32 +86,34 @@ func (f *flowRouter) tunLoop() {
 			if !isPumpFdErr(err) {
 				log.Warnln("[TUN] flow tun read: %v", err)
 			}
-			f.shutdown()
 			return
 		}
-		f.routePacket(buf[:n])
+		if !f.routePacket(buf[:n]) {
+			return
+		}
 	}
 }
 
 // routePacket 对单个 IP 包做分流决策。
-func (f *flowRouter) routePacket(pkt []byte) {
+func (f *flowRouter) routePacket(pkt []byte) bool {
 	dst, ok := zerotier.PacketDest(pkt)
 	if ok && f.eng.Ready() && f.eng.MatchRoute(dst) != nil {
 		if err := f.adapter.SendIP(dst, pkt); err != nil {
 			// 已命中 ZT 路由但发送失败：丢弃（OS 上层会重传），绝不转给 mihomo
-			log.Warnln("[TUN] flow ZT send to %s: %v", dst, err)
+			log.Warnln("[TUN] flow ZT send failed: %v", err)
 		}
-		return
+		return true
 	}
 	if _, err := f.mihomoSock.Write(pkt); err != nil {
 		log.Warnln("[TUN] flow mihomo write: %v", err)
-		f.shutdown()
-		return
+		return false
 	}
+	return true
 }
 
 // mihomoLoop: sing_tun → socketpair → 真实 TUN（与 M0 pump 相同）
 func (f *flowRouter) mihomoLoop() {
+	defer f.shutdown()
 	defer f.wg.Done()
 	buf := make([]byte, flowBufSize)
 	for {
@@ -119,12 +122,10 @@ func (f *flowRouter) mihomoLoop() {
 			if !isPumpFdErr(err) {
 				log.Warnln("[TUN] flow sock read: %v", err)
 			}
-			f.shutdown()
 			return
 		}
 		if _, err := f.tunFile.Write(buf[:n]); err != nil {
 			log.Warnln("[TUN] flow tun write: %v", err)
-			f.shutdown()
 			return
 		}
 	}
