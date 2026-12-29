@@ -17,6 +17,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.net.toUri
+import com.flclashtier.OfficeMode
 import com.flclashtier.R
 import com.flclashtier.common.Components
 import com.flclashtier.common.GlobalState
@@ -84,6 +85,31 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                     initShortcuts(label)
                     result.success(true)
                 }
+            }
+
+            "officeSettings" -> result.success(OfficeMode.settings())
+
+            "setOfficeSettings" -> {
+                OfficeMode.save(
+                    call.argument<Boolean>("enabled") == true,
+                    call.argument<List<String>>("packages").orEmpty(),
+                )
+                result.success(OfficeMode.settings())
+            }
+
+            "openUsageAccess" -> {
+                val host = activity
+                if (host == null) {
+                    result.success(false)
+                    return
+                }
+                val settings = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                val opened = runCatching {
+                    host.startActivity(settings.setData("package:${host.packageName}".toUri()))
+                }.recoverCatching {
+                    host.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                }
+                result.success(opened.isSuccess)
             }
 
             "getPackages" -> {

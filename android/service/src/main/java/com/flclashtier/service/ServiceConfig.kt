@@ -10,6 +10,13 @@ object ServiceConfig {
     private var currentVpnOptions: VpnOptions? = null
     private val mutableNotificationParams = MutableStateFlow(NotificationParams())
 
+    private val mutableOfficePaused = MutableStateFlow(false)
+    val officePaused = mutableOfficePaused.asStateFlow()
+
+    internal fun setOfficePaused(paused: Boolean) {
+        mutableOfficePaused.value = paused
+    }
+
     val vpnOptions: VpnOptions?
         get() = currentVpnOptions
 

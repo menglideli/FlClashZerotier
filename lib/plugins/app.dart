@@ -34,6 +34,23 @@ class App {
     return methodChannel.invokeMethod<bool>('moveTaskToBack');
   }
 
+  Future<Map<String, dynamic>> officeSettings() async {
+    return (await methodChannel.invokeMapMethod<String, dynamic>(
+      'officeSettings',
+    ))!;
+  }
+
+  Future<void> setOfficeSettings(bool enabled, Set<String> packages) async {
+    await methodChannel.invokeMethod<void>('setOfficeSettings', {
+      'enabled': enabled,
+      'packages': packages.toList(),
+    });
+  }
+
+  Future<bool> openUsageAccess() async {
+    return await methodChannel.invokeMethod<bool>('openUsageAccess') ?? false;
+  }
+
   Future<List<Package>> getPackages() async {
     final packagesString = await methodChannel.invokeMethod<String>(
       'getPackages',
@@ -125,7 +142,9 @@ class App {
 
   Future<List<String>> listCrashFiles() async {
     try {
-      final list = await methodChannel.invokeListMethod<String>('listCrashFiles');
+      final list = await methodChannel.invokeListMethod<String>(
+        'listCrashFiles',
+      );
       return list ?? [];
     } catch (_) {
       return [];

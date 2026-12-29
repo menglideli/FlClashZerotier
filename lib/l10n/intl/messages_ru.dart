@@ -644,6 +644,31 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "nullTip": m19,
     "numberTip": m20,
+    "officeAccess": MessageLookupByLibrary.simpleMessage(
+      "Разрешить доступ к статистике использования",
+    ),
+    "officeAccessDesc": MessageLookupByLibrary.simpleMessage(
+      "Нужно для определения активного приложения. История не сохраняется и не отправляется.",
+    ),
+    "officeChoose": MessageLookupByLibrary.simpleMessage(
+      "Выберите хотя бы одно приложение",
+    ),
+    "officeDisabled": MessageLookupByLibrary.simpleMessage(
+      "Выключено · Список сохранён, но не действует",
+    ),
+    "officeError": MessageLookupByLibrary.simpleMessage(
+      "Не удалось обновить настройки. Нажмите для повтора.",
+    ),
+    "officeMode": MessageLookupByLibrary.simpleMessage("Рабочий режим"),
+    "officeModeDesc": MessageLookupByLibrary.simpleMessage(
+      "Приостанавливать VPN при работе с выбранными приложениями",
+    ),
+    "officeModeHint": MessageLookupByLibrary.simpleMessage(
+      "VPN и ZeroTier отключатся для всех приложений и возобновят работу примерно через 1,5 секунды после выхода из выбранных приложений.",
+    ),
+    "officePaused": MessageLookupByLibrary.simpleMessage(
+      "Рабочий режим · VPN приостановлен",
+    ),
     "onDemand": MessageLookupByLibrary.simpleMessage("On Demand"),
     "onDemandDesc": MessageLookupByLibrary.simpleMessage(
       "Configure the program running state for specific scenarios",

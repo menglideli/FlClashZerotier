@@ -487,6 +487,23 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "nullTip": m19,
     "numberTip": m20,
+    "officeAccess": MessageLookupByLibrary.simpleMessage("使用状況へのアクセスを許可"),
+    "officeAccessDesc": MessageLookupByLibrary.simpleMessage(
+      "前面のアプリの判定に使用します。使用履歴の保存や送信は行いません。",
+    ),
+    "officeChoose": MessageLookupByLibrary.simpleMessage("対象アプリを選択してください"),
+    "officeDisabled": MessageLookupByLibrary.simpleMessage("オフ · 選択内容のみ保存します"),
+    "officeError": MessageLookupByLibrary.simpleMessage(
+      "設定に失敗しました。タップして再試行してください",
+    ),
+    "officeMode": MessageLookupByLibrary.simpleMessage("オフィスモード"),
+    "officeModeDesc": MessageLookupByLibrary.simpleMessage(
+      "選択したアプリの使用中は VPN を一時停止",
+    ),
+    "officeModeHint": MessageLookupByLibrary.simpleMessage(
+      "すべてのアプリで VPN と ZeroTier の接続が一時停止します。対象アプリを離れると約 1.5 秒後に再開します。",
+    ),
+    "officePaused": MessageLookupByLibrary.simpleMessage("オフィスモード · VPN 一時停止中"),
     "onDemand": MessageLookupByLibrary.simpleMessage("On Demand"),
     "onDemandDesc": MessageLookupByLibrary.simpleMessage(
       "Configure the program running state for specific scenarios",

@@ -11,8 +11,12 @@ import com.flclashtier.service.models.VpnOptions
 import com.google.gson.Gson
 import io.flutter.embedding.engine.FlutterEngine
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -34,6 +38,7 @@ private const val VPN_PERMISSION_MESSAGE = "VPN permission required."
 private const val START_FAILED_MESSAGE = "Failed to start service."
 
 object ServiceState {
+    private var officeObserver: Job? = null
     private val transitionLock = Mutex()
     private val startPreparationLock = Mutex()
     private val mutableRunState = MutableStateFlow(RunState.STOPPED)
@@ -93,6 +98,7 @@ object ServiceState {
         if (!latestRequest.compareAndSet(token, RunRequest(running = false))) {
             return@withLock
         }
+        officeObserver?.cancel()
         mutableRunState.value = RunState.STOPPED
     }
 
@@ -170,6 +176,54 @@ object ServiceState {
             )
         }
         return result
+    }
+
+    fun refreshOfficeMode() {
+        GlobalState.launch {
+            transitionLock.withLock {
+                if (isRunningRequested() && ServiceController.isVpnServiceActive()) {
+                    watchOfficeApps()
+                }
+            }
+        }
+    }
+
+    private fun watchOfficeApps() {
+        officeObserver?.cancel()
+        val selected = OfficeMode.selected()
+        if (selected.isEmpty() && !ServiceConfig.officePaused.value) return
+        officeObserver = GlobalState.launch {
+            try {
+                if (selected.isEmpty()) {
+                    changeOfficePause(false)
+                } else {
+                    OfficeMode.observe(selected, ::changeOfficePause)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                GlobalState.log("Office mode unavailable: ${error.javaClass.simpleName}")
+                changeOfficePause(false)
+            }
+        }
+    }
+
+    private suspend fun changeOfficePause(paused: Boolean) {
+        transitionLock.withLock {
+            currentCoroutineContext().ensureActive()
+            val token = latestRequest.get()
+            if (!token.running || runState.value != RunState.STARTED) return
+            try {
+                ServiceController.setOfficePaused(paused)
+            } catch (error: Exception) {
+                if (!latestRequest.compareAndSet(token, RunRequest(false))) return
+                GlobalState.log("VPN transition failed: ${error.javaClass.simpleName}")
+                ServiceController.stop()
+                mutableRunState.value = RunState.STOPPED
+                GlobalState.application.showToast(START_FAILED_MESSAGE)
+                officeObserver?.cancel()
+            }
+        }
     }
 
     fun syncSharedState(state: SharedState) {
@@ -273,6 +327,7 @@ object ServiceState {
                 fail(request)
                 return@transition false
             }
+            if (options.enable) watchOfficeApps()
             isCurrent(request)
         }
     }
@@ -284,6 +339,8 @@ object ServiceState {
         if (runState.value == RunState.STOPPED && runTimeMillis == 0L) {
             return@withLock true
         }
+        officeObserver?.cancel()
+        officeObserver = null
         mutableRunState.value = RunState.STOPPING
         ServiceController.stop()
         mutableRunState.value = RunState.STOPPED
