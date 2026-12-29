@@ -8,7 +8,6 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.util.Log
 import androidx.core.content.getSystemService
 import com.flclashtier.common.AccessControlMode
 import com.flclashtier.common.GlobalState
@@ -214,7 +213,6 @@ class VpnService : SystemVpnService(), ManagedService {
         addRoutes(
             routes = options::getIpv4RouteAddress,
             fallbackAddress = NET_ANY,
-            logTag = "addRoute4",
         )
 
         if (options.ipv6) {
@@ -227,7 +225,6 @@ class VpnService : SystemVpnService(), ManagedService {
             addRoutes(
                 routes = options::getIpv6RouteAddress,
                 fallbackAddress = NET_ANY6,
-                logTag = "addRoute6",
             )
         }
     }
@@ -235,7 +232,6 @@ class VpnService : SystemVpnService(), ManagedService {
     private fun Builder.addRoutes(
         routes: () -> List<CIDR>,
         fallbackAddress: String,
-        logTag: String,
     ) {
         val routeList = runCatching(routes).getOrDefault(emptyList())
         if (routeList.isEmpty()) {
@@ -244,7 +240,6 @@ class VpnService : SystemVpnService(), ManagedService {
         }
         try {
             routeList.forEach { route ->
-                Log.d(logTag, "address: ${route.address} prefixLength: ${route.prefixLength}")
                 addRoute(route.address, route.prefixLength)
             }
         } catch (_: Exception) {

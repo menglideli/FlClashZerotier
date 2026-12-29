@@ -74,10 +74,10 @@ func New(config LC.VlessServer, lc C.InboundListenConfig, tunnel C.Tunnel, addit
 		return nil, err
 	}
 	if sl.decryption != nil {
+		decryption := sl.decryption
 		defer func() { // decryption must be closed to avoid the goroutine leak
 			if err != nil {
-				_ = sl.decryption.Close()
-				sl.decryption = nil
+				_ = decryption.Close()
 			}
 		}()
 	}
@@ -169,7 +169,11 @@ func New(config LC.VlessServer, lc C.InboundListenConfig, tunnel C.Tunnel, addit
 		httpMux.HandleFunc(config.WsPath, func(w http.ResponseWriter, r *http.Request) {
 			conn, err := mihomoVMess.StreamUpgradedWebsocketConn(w, r)
 			if err != nil {
-				http.Error(w, err.Error(), 500)
+				if errors.Is(err, mihomoVMess.ErrNotWebSocketUpgrade) {
+					http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+					return
+				}
+				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
 			sl.HandleConn(conn, tunnel, additions...)
@@ -328,11 +332,12 @@ func (l *Listener) AddrList() (addrList []net.Addr) {
 func (l *Listener) HandleConn(conn net.Conn, tunnel C.Tunnel, additions ...inbound.Addition) {
 	ctx := sing.WithAdditions(context.TODO(), additions...)
 	if l.decryption != nil {
-		var err error
-		conn, err = l.decryption.Handshake(conn, nil)
+		c, err := l.decryption.Handshake(conn, nil)
 		if err != nil {
+			_ = conn.Close()
 			return
 		}
+		conn = c
 	}
 	err := l.service.NewConnection(ctx, conn, metadata.Metadata{
 		Protocol: "vless",

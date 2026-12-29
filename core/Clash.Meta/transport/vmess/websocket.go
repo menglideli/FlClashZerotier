@@ -369,7 +369,7 @@ func streamWebsocketConn(ctx context.Context, conn net.Conn, c *WebsocketConfig,
 				return nil, err
 			}
 			tlsConn := tlsC.UClient(conn, tlsConfig, clientFingerprint)
-			if err = tlsC.BuildWebsocketHandshakeState(tlsConn); err != nil {
+			if err = tlsC.BuildWebsocketHandshakeState(tlsConn, tlsConfig); err != nil {
 				return nil, fmt.Errorf("parse url %s error: %w", c.Path, err)
 			}
 			err = tlsConn.HandshakeContext(ctx)
@@ -542,8 +542,10 @@ func decodeXray0rtt(requestHeader http.Header) []byte {
 	return nil
 }
 
+var ErrNotWebSocketUpgrade = errors.New("not a websocket upgrade request")
+
 func IsWebSocketUpgrade(r *http.Request) bool {
-	return r.Header.Get("Upgrade") == "websocket"
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 }
 
 func IsV2rayHttpUpdate(r *http.Request) bool {
@@ -554,6 +556,13 @@ func StreamUpgradedWebsocketConn(w http.ResponseWriter, r *http.Request) (net.Co
 	var conn net.Conn
 	var rw *bufio.ReadWriter
 	var err error
+	if !IsWebSocketUpgrade(r) {
+		return nil, ErrNotWebSocketUpgrade
+	}
+	hijacker, canHijack := w.(http.Hijacker)
+	if !canHijack {
+		return nil, errors.New("invalid connection, maybe HTTP/2")
+	}
 	isRaw := IsV2rayHttpUpdate(r)
 	w.Header().Set("Connection", "upgrade")
 	w.Header().Set("Upgrade", "websocket")
@@ -566,10 +575,6 @@ func StreamUpgradedWebsocketConn(w http.ResponseWriter, r *http.Request) (net.Co
 		if err != nil {
 			return nil, fmt.Errorf("flush response: %w", err)
 		}
-	}
-	hijacker, canHijack := w.(http.Hijacker)
-	if !canHijack {
-		return nil, errors.New("invalid connection, maybe HTTP/2")
 	}
 	conn, rw, err = hijacker.Hijack()
 	if err != nil {
@@ -587,11 +592,11 @@ func StreamUpgradedWebsocketConn(w http.ResponseWriter, r *http.Request) (net.Co
 	}
 
 	if edBuf := decodeXray0rtt(r.Header); len(edBuf) > 0 {
-		appendOk := false
+		// The header carries the first application bytes, so they must precede
+		// any subsequent data already buffered by the HTTP reader.
 		if bufConn, ok := conn.(*N.BufferedConn); ok {
-			appendOk = bufConn.AppendData(edBuf)
-		}
-		if !appendOk {
+			bufConn.PrependData(edBuf)
+		} else {
 			conn = N.NewCachedConn(conn, edBuf)
 		}
 

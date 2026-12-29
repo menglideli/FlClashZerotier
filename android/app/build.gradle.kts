@@ -4,15 +4,6 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
-    id("com.google.gms.google-services")
-    id("com.google.firebase.crashlytics")
-}
-
-// 本地构建跳过 Crashlytics mapping 上传（远端不稳定时 502 阻塞构建）。
-tasks.whenTaskAdded {
-    if (name.startsWith("uploadCrashlyticsMappingFile")) {
-        enabled = false
-    }
 }
 
 val localProperties = Properties().apply {
@@ -112,7 +103,4 @@ dependencies {
     implementation(libs.smali.dexlib2) {
         exclude(group = "com.google.guava", module = "guava")
     }
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.crashlytics.ndk)
-    implementation(libs.firebase.analytics)
 }

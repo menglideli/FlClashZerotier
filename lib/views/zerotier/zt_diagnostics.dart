@@ -9,28 +9,17 @@ Map<String, dynamic> ztStatusToJson(ZeroTierStatus status) {
     'routeMode': status.routeMode,
     'engineState': status.engineState,
     'running': status.running,
-    'nodeId': status.nodeId,
     'port': status.port,
     'customPlanet': status.customPlanet,
     'fallbackDirect': status.fallbackDirect,
     'networks': status.networks
         .map(
           (network) => {
-            'nwid': network.nwid,
             'status': network.status,
             'statusName': network.statusName,
-            'mac': network.mac,
             'mtu': network.mtu,
-            'assigned': network.assigned,
-            'routes': network.routes
-                .map(
-                  (route) => {
-                    'target': route.target,
-                    'via': route.via,
-                    'metric': route.metric,
-                  },
-                )
-                .toList(),
+            'assignedCount': network.assigned.length,
+            'routeCount': network.routes.length,
           },
         )
         .toList(),

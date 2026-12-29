@@ -44,10 +44,16 @@ func handleVShareLink(names map[string]int, url *url.URL, scheme string, proxy m
 		proxy["servername"] = sni
 	}
 	if realityPublicKey := query.Get("pbk"); realityPublicKey != "" {
-		proxy["reality-opts"] = map[string]any{
+		realityOpts := map[string]any{
 			"public-key": realityPublicKey,
 			"short-id":   query.Get("sid"),
 		}
+		if value := query.Get("support-x25519mlkem768"); value != "" {
+			if enabled, err := strconv.ParseBool(value); err == nil {
+				realityOpts["support-x25519mlkem768"] = enabled
+			}
+		}
+		proxy["reality-opts"] = realityOpts
 	}
 
 	switch query.Get("packetEncoding") {
@@ -108,6 +114,10 @@ func handleVShareLink(names map[string]int, url *url.URL, scheme string, proxy m
 		headers["Host"] = query.Get("host")
 		wsOpts["path"] = query.Get("path")
 		wsOpts["headers"] = headers
+		if network == "httpupgrade" {
+			proxy["network"] = "ws"
+			wsOpts["v2ray-http-upgrade"] = true
+		}
 
 		if earlyData := query.Get("ed"); earlyData != "" {
 			med, err := strconv.Atoi(earlyData)
@@ -190,6 +200,10 @@ func parseXHTTPExtra(extra map[string]any, opts map[string]any) {
 		return reuse
 	}
 
+	if headers, ok := extra["headers"].(map[string]any); ok && len(headers) > 0 {
+		opts["headers"] = headers
+	}
+
 	if v, ok := extra["noGRPCHeader"].(bool); ok && v {
 		opts["no-grpc-header"] = true
 	}
@@ -218,7 +232,7 @@ func parseXHTTPExtra(extra map[string]any, opts map[string]any) {
 		opts["x-padding-method"] = v
 	}
 
-	if v, ok := extra["uplinkHttpMethod"].(string); ok && v != "" {
+	if v, ok := extra["uplinkHTTPMethod"].(string); ok && v != "" {
 		opts["uplink-http-method"] = v
 	}
 
@@ -392,11 +406,8 @@ func splitHysteria2Ports(line string) (string, string) {
 	if at := strings.LastIndex(auth, "@"); at >= 0 {
 		userinfo, auth = auth[:at+1], auth[at+1:]
 	}
-	if strings.Contains(auth, "]") {
-		return line, ""
-	}
 	colon := strings.LastIndex(auth, ":")
-	if colon < 0 {
+	if colon < 0 || colon < strings.LastIndex(auth, "]") {
 		return line, ""
 	}
 	host, ports := auth[:colon], auth[colon+1:]

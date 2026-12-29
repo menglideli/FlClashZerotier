@@ -1,8 +1,44 @@
+import 'package:fl_clash/models/zerotier_status.dart';
+import 'package:fl_clash/views/zerotier/zt_diagnostics.dart';
 import 'package:fl_clash/views/zerotier/zt_config_utils.dart';
 import 'package:fl_clash/views/zerotier/zt_route_mode.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('diagnostics exclude private state and preserve counts', () {
+    final data = buildZtDiagnosticsJson(
+      config: {'network-id': '123456789abcdef0', 'secret': 'private-value'},
+      status: ZeroTierStatus.fromJson({
+        'nodeId': '12345fedcb',
+        'networks': [
+          {
+            'nwid': '123456789abcdef0',
+            'mac': 'aa:bb:cc:dd:ee:ff',
+            'assigned': ['192.0.2.1/24'],
+            'routes': [
+              {'target': '198.51.100.0/24', 'via': '192.0.2.2'},
+            ],
+          },
+        ],
+      }),
+      planetFileSize: 0,
+      planetEnabled: false,
+      generatedAt: DateTime.utc(2026),
+    );
+    for (final value in [
+      '12345fedcb',
+      '123456789abcdef0',
+      'aa:bb:cc',
+      '192.0.2.',
+      '198.51.100.',
+      'private-value',
+    ]) {
+      expect(data, isNot(contains(value)));
+    }
+    expect(data, contains('"assignedCount": 1'));
+    expect(data, contains('"routeCount": 1'));
+  });
+
   group('ztValidateNwid', () {
     test('accepts empty and 16-hex values', () {
       expect(ztValidateNwid(''), isNull);
@@ -19,25 +55,25 @@ void main() {
   });
 
   group('ztNetworkIdsFromConfig', () {
-    test('merges network-ids then legacy network-id, lowercases and dedupes', () {
-      final ids = ztNetworkIdsFromConfig({
-        'network-id': 'ABCDEF0123456789',
-        'network-ids': [
-          '0123456789ABCDEF',
-          '0123456789abcdef',
-          ' ',
-          'fedcba9876543210',
-        ],
-      });
-      expect(
-        ids,
-        [
+    test(
+      'merges network-ids then legacy network-id, lowercases and dedupes',
+      () {
+        final ids = ztNetworkIdsFromConfig({
+          'network-id': 'ABCDEF0123456789',
+          'network-ids': [
+            '0123456789ABCDEF',
+            '0123456789abcdef',
+            ' ',
+            'fedcba9876543210',
+          ],
+        });
+        expect(ids, [
           '0123456789abcdef',
           'fedcba9876543210',
           'abcdef0123456789',
-        ],
-      );
-    });
+        ]);
+      },
+    );
 
     test('dedupes legacy network-id already present in network-ids', () {
       expect(
@@ -50,10 +86,9 @@ void main() {
     });
 
     test('falls back to legacy network-id', () {
-      expect(
-        ztNetworkIdsFromConfig({'network-id': 'ABCDEF0123456789'}),
-        ['abcdef0123456789'],
-      );
+      expect(ztNetworkIdsFromConfig({'network-id': 'ABCDEF0123456789'}), [
+        'abcdef0123456789',
+      ]);
       expect(ztNetworkIdsFromConfig({}), isEmpty);
     });
   });
@@ -62,7 +97,10 @@ void main() {
     test('keeps known modes and defaults to coexist', () {
       expect(ztNormalizeRouteMode('clash'), 'clash');
       expect(ztNormalizeRouteMode('zerotier'), 'zerotier');
-      expect(ztNormalizeRouteMode('clash-over-zerotier'), 'clash-over-zerotier');
+      expect(
+        ztNormalizeRouteMode('clash-over-zerotier'),
+        'clash-over-zerotier',
+      );
       expect(ztNormalizeRouteMode('coexist'), 'coexist');
       expect(ztNormalizeRouteMode('unknown'), 'coexist');
       expect(ztNormalizeRouteMode(null), 'coexist');
@@ -87,33 +125,33 @@ void main() {
       expect(ztValidatePlanetUrl('ftp://example.com/planet'), isNotNull);
       expect(ztValidatePlanetUrl('not a url'), isNotNull);
       expect(ztValidatePlanetUrl('https://example.com/planet'), isNull);
-      expect(ztValidatePlanetUrl('http://10.0.0.1/planet'), isNull);
+      expect(ztValidatePlanetUrl('http://10.0.0.1/planet'), isNotNull);
+      expect(ztValidatePlanetUrl('https://u:p@example.org'), isNotNull);
     });
   });
 
   group('sanitization', () {
-    test('masks network ids and redacts sensitive keys', () {
-      final sanitized = ztSanitizeConfig({
-        'network-ids': ['0123456789abcdef'],
-        'network-id': 'fedcba9876543210',
-        'route-mode': 'coexist',
-        'use-custom-planet': true,
-        'api-token': 'secret-token',
-        'nested': {
-          'password': 'p@ss',
-          'value': 1,
-        },
-      });
-      expect(sanitized['network-ids'], ['0123…cdef']);
-      expect(sanitized['network-id'], 'fedc…3210');
-      expect(sanitized['route-mode'], 'coexist');
-      expect(sanitized['use-custom-planet'], true);
-      expect(sanitized['api-token'], '<redacted>');
+    test('limits downloads even without content length', () async {
+      final chunks = Stream<List<int>>.fromIterable([
+        [1],
+        List.filled(ztPlanetMaxBytes, 2),
+      ]);
+      await expectLater(ztReadPlanetStream(chunks), throwsA(isA<String>()));
+      expect(await ztReadPlanetStream(Stream.value([1, 2])), [1, 2]);
+    });
+
+    test('exports only the known non-identifying config fields', () {
       expect(
-        (sanitized['nested'] as Map<String, dynamic>)['password'],
-        '<redacted>',
+        ztSanitizeConfig({
+          'network-ids': ['0123456789abcdef'],
+          'network-id': 'fedcba9876543210',
+          'route-mode': 'coexist',
+          'use-custom-planet': true,
+          'api-token': 'secret-token',
+          'nested': {'password': 'sensitive'},
+        }),
+        {'networkCount': 2, 'route-mode': 'coexist', 'use-custom-planet': true},
       );
-      expect((sanitized['nested'] as Map<String, dynamic>)['value'], 1);
     });
 
     test('masks short network ids fully', () {

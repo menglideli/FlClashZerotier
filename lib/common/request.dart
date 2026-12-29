@@ -30,14 +30,40 @@ class Request {
     );
   }
 
+  Future<Response<T>> _getProfile<T>(String url, ResponseType type) async {
+    var uri = Uri.parse(url);
+    for (var redirects = 0; redirects <= 5; redirects++) {
+      if (uri.scheme != 'https' ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty) {
+        throw const FormatException('HTTPS required');
+      }
+      final response = await _clashDio.getUri<T>(
+        uri,
+        options: Options(
+          responseType: type,
+          followRedirects: false,
+          validateStatus: (code) =>
+              code != null &&
+              ((code >= 200 && code < 300) ||
+                  const {301, 302, 303, 307, 308}.contains(code)),
+        ),
+      );
+      if (response.statusCode! < 300) return response;
+      final location = response.headers.value(HttpHeaders.locationHeader);
+      if (location == null) break;
+      uri = uri.resolve(location);
+    }
+    throw const FormatException('Invalid profile redirect');
+  }
+
   Future<Response<Uint8List>> getFileResponseForUrl(String url) async {
     try {
-      return await _clashDio.get<Uint8List>(
-        url,
-        options: Options(responseType: ResponseType.bytes),
-      );
+      return await _getProfile<Uint8List>(url, ResponseType.bytes);
+    } on FormatException {
+      rethrow;
     } catch (e) {
-      commonPrint.log('getFileResponseForUrl error ${e.toString()}');
+      commonPrint.log('Profile download failed', logLevel: LogLevel.warning);
       if (e is DioException) {
         if (e.type == DioExceptionType.unknown) {
           throw currentAppLocalizations.unknownNetworkError;
@@ -51,11 +77,7 @@ class Request {
   }
 
   Future<Response<String>> getTextResponseForUrl(String url) async {
-    final response = await _clashDio.get<String>(
-      url,
-      options: Options(responseType: ResponseType.plain),
-    );
-    return response;
+    return _getProfile<String>(url, ResponseType.plain);
   }
 
   Future<MemoryImage?> getImage(String url) async {
@@ -94,7 +116,6 @@ class Request {
     'https://api.myip.com': IpInfo.fromMyIpJson,
     'https://ipapi.co/json': IpInfo.fromIpApiCoJson,
     'https://ident.me/json': IpInfo.fromIdentMeJson,
-    'http://ip-api.com/json': IpInfo.fromIpAPIJson,
     'https://api.ip.sb/geoip': IpInfo.fromIpSbJson,
     'https://ipinfo.io/json': IpInfo.fromIpInfoIoJson,
   };

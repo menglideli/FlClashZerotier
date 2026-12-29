@@ -479,7 +479,7 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
     unawaited(_flushPendingNwidSave());
   }
 
-  Future<void> _installPlanetBytes(Uint8List bytes) async {
+  Future<void> _installPlanetBytes(List<int> bytes) async {
     final error = ztValidatePlanetBytes(bytes);
     if (error != null) {
       throw error;
@@ -607,7 +607,7 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
         globalState.showMessage(
           title: ZtStrings.planetDialogTitle,
           message: TextSpan(
-            text: ZtStrings.planetImportFailed(error),
+            text: ZtStrings.planetImportFailed(error is DioException ? error.type.name : error),
           ),
         );
       }
@@ -644,32 +644,24 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
       _planetProgress = null;
     });
     try {
-      final response = await request.dio.get<Uint8List>(
+      final response = await request.dio.get<ResponseBody>(
         url.trim(),
         options: Options(
-          responseType: ResponseType.bytes,
+          responseType: ResponseType.stream,
+          followRedirects: false,
+          receiveDataWhenStatusError: false,
           receiveTimeout: const Duration(seconds: 15),
           sendTimeout: const Duration(seconds: 10),
+          validateStatus: (code) => code == 200,
         ),
-        onReceiveProgress: (received, total) {
-          if (!mounted || total <= 0) {
-            return;
-          }
-          final next = (received / total).clamp(0.0, 1.0).toDouble();
-          setState(() {
-            _planetProgress = next;
-            _planetBusyLabel = ZtStrings.planetUrlProgressText(
-              (next * 100).round(),
-            );
-          });
-        },
       );
-      final bytes = response.data;
+      final body = response.data;
+      if (body == null) {
+        throw ZtStrings.planetDownloadEmpty;
+      }
+      final bytes = await ztReadPlanetStream(body.stream);
       if (!mounted) {
         return;
-      }
-      if (bytes == null || bytes.isEmpty) {
-        throw ZtStrings.planetDownloadEmpty;
       }
       setState(() {
         _planetBusyLabel = ZtStrings.planetBusySave;
@@ -690,7 +682,7 @@ class _ZeroTierViewState extends ConsumerState<ZeroTierView>
         globalState.showMessage(
           title: ZtStrings.planetDialogTitle,
           message: TextSpan(
-            text: ZtStrings.planetImportFailed(error),
+            text: ZtStrings.planetImportFailed(error is DioException ? error.type.name : error),
           ),
         );
       }

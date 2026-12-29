@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -69,6 +70,21 @@ List<String> ztNetworkIdsFromConfig(Map<String, dynamic> config) {
   return ids;
 }
 
+Future<List<int>> ztReadPlanetStream(Stream<List<int>> stream) async {
+  final bytes = <int>[];
+  await for (final chunk in stream.timeout(const Duration(seconds: 15))) {
+    if (bytes.length + chunk.length > ztPlanetMaxBytes) {
+      throw ZtStrings.planetTooLargeErrorText(ztPlanetMaxBytes);
+    }
+    bytes.addAll(chunk);
+  }
+  final error = ztValidatePlanetBytes(bytes);
+  if (error != null) {
+    throw error;
+  }
+  return bytes;
+}
+
 String? ztValidatePlanetBytes(List<int> bytes) {
   if (bytes.isEmpty) {
     return ZtStrings.planetEmptyError;
@@ -92,7 +108,8 @@ String? ztValidatePlanetUrl(String raw) {
   final uri = Uri.tryParse(value);
   if (uri == null ||
       !uri.hasScheme ||
-      (uri.scheme != 'http' && uri.scheme != 'https') ||
+      uri.scheme != 'https' ||
+      uri.userInfo.isNotEmpty ||
       uri.host.isEmpty) {
     return ZtStrings.planetUrlInvalidError;
   }
@@ -110,46 +127,13 @@ String ztMaskNetworkId(String value) {
   return '${trimmed.substring(0, 4)}…${trimmed.substring(trimmed.length - 4)}';
 }
 
-bool _isSensitiveKey(String key) {
-  final lower = key.toLowerCase();
-  return lower.contains('password') ||
-      lower.contains('passwd') ||
-      lower.contains('secret') ||
-      lower.contains('token') ||
-      lower.contains('privatekey') ||
-      lower.contains('private-key') ||
-      lower.contains('api-key') ||
-      lower == 'key';
-}
-
-Object? _sanitizeValue(Object? value) {
-  if (value is Map) {
-    return ztSanitizeConfig(
-      value.map<String, dynamic>((key, item) => MapEntry('$key', item)),
-    );
-  }
-  if (value is List) {
-    return value.map(_sanitizeValue).toList();
-  }
-  return value;
-}
-
 Map<String, dynamic> ztSanitizeConfig(Map<String, dynamic> config) {
-  final sanitized = <String, dynamic>{};
-  config.forEach((key, value) {
-    if (key == 'network-ids' && value is List) {
-      sanitized[key] = value
-          .map((item) => ztMaskNetworkId(item is String ? item : '$item'))
-          .toList();
-    } else if (key == 'network-id') {
-      sanitized[key] = value is String ? ztMaskNetworkId(value) : '****';
-    } else if (_isSensitiveKey(key)) {
-      sanitized[key] = '<redacted>';
-    } else {
-      sanitized[key] = _sanitizeValue(value);
-    }
-  });
-  return sanitized;
+  final mode = config['route-mode'];
+  return {
+    'networkCount': ztNetworkIdsFromConfig(config).length,
+    'route-mode': ztNormalizeRouteMode(mode is String ? mode : null),
+    'use-custom-planet': config['use-custom-planet'] == true,
+  };
 }
 
 Future<Map<String, dynamic>> ztReadConfig(File file) async {

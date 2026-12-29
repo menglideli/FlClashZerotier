@@ -1,7 +1,6 @@
 package com.flclashtier.common
 
 import android.app.Application
-import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,24 +28,12 @@ object GlobalState : CoroutineScope by CoroutineScope(SupervisorJob() + Dispatch
     }
 
     fun log(text: String) {
-        Log.d("FlClash", text)
         // FlClashTier: 常规日志同时落盘
         CrashLogger.log(text)
     }
 
-    /**
-     * FlClashTier 改造：崩溃收集从 Firebase Crashlytics（占位符配置下无效）改为本地文件。
-     * 原实现：
-     *   FirebaseApp.initializeApp(application)
-     *   FirebaseCrashlytics.getInstance().isCrashlyticsCollectionEnabled = enable
-     * 保留方法签名以兼容 Dart 侧调用（设置页开关仍可用，只是写本地标志）。
-     */
     fun setCrashlytics(enable: Boolean) {
-        if (enable) {
-            log("Crash collection enabled (local)")
-        } else {
-            log("Crash collection disabled (local)")
-        }
+        CrashLogger.enabled = enable
     }
 
     /**

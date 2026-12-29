@@ -35,7 +35,8 @@ class FilesProvider : DocumentsProvider() {
         val result = MatrixCursor(projection ?: DEFAULT_DOCUMENT_COLUMNS)
         val parentFile = resolveFile(parentDocumentId)
         parentFile.listFiles()?.forEach { file ->
-            includeFile(result, file)
+            val safe = runCatching { resolveFile(file.absolutePath) }.getOrNull()
+            if (safe != null && safe == file.absoluteFile) includeFile(result, safe)
         }
         return result
     }
@@ -84,7 +85,11 @@ class FilesProvider : DocumentsProvider() {
             throw FileNotFoundException(error.message).apply { initCause(error) }
         }
         val isInsideRoot = file == root || file.path.startsWith("${root.path}${File.separator}")
-        if (!isInsideRoot) {
+        if (!isInsideRoot || file.name.startsWith("zerotier-identity.secret") ||
+            file.name == "identity.secret" || file.name == "zerotier.json" ||
+            file.name == "zerotier-planet.custom" || file.name.startsWith(".zerotier-planet.custom.") ||
+            file.name.startsWith(".zerotier.json.")
+        ) {
             throw FileNotFoundException("Document is outside the app files directory")
         }
         return file

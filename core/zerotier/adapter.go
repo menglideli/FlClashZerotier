@@ -125,11 +125,11 @@ func (a *Adapter) ensureSubscriptions() {
 				continue
 			}
 			if err := a.eng.SubscribeMulticast(cfg.Nwid, mac, adi); err != nil {
-				Warnf("[ZT] multicastSubscribe net=0x%016x mac=%012x adi=%08x: %v", cfg.Nwid, mac, adi, err)
+				Warnf("[ZT] multicast subscription failed: %v", err)
 				continue
 			}
 			a.subscribed[key] = true
-			Infof("[ZT] subscribed %s resolution group (net=0x%016x mac=%012x adi=%08x)", aa.Addr, cfg.Nwid, mac, adi)
+
 		}
 	}
 }
@@ -201,7 +201,7 @@ func (a *Adapter) sendIPv4(cfg Snapshot, dst netip.Addr, pkt []byte) error {
 		return ErrNoLocal
 	}
 	req := BuildARPRequest(cfg.Mac, local, target)
-	Infof("[ZT] ARP request who-has %s from %s (mac=%012x)", target, local, cfg.Mac)
+
 	if err := a.sendFrame(cfg, BroadcastMAC, EtherTypeARP, req); err != nil {
 		return err
 	}
@@ -260,7 +260,7 @@ func (a *Adapter) sendFrame(cfg Snapshot, dstMAC uint64, etherType uint16, pkt [
 
 // HandleFrame processes one Ethernet frame received from the ZT network.
 func (a *Adapter) HandleFrame(fr Frame) {
-	Infof("[ZT] frame rx ether=0x%04x src=%012x dst=%012x len=%d", fr.EtherType, fr.SrcMAC, fr.DstMAC, len(fr.Data))
+
 	switch fr.EtherType {
 	case EtherTypeARP:
 		a.handleARP(fr)
@@ -333,7 +333,7 @@ func (a *Adapter) flushPending(ip netip.Addr) {
 			return
 		}
 		if err := a.SendIP(dst, pkt); err != nil {
-			Warnf("[ZT] flush send to %s: %v", dst, err)
+			Warnf("[ZT] queued send failed: %v", err)
 		}
 	})
 }
@@ -356,7 +356,7 @@ func (a *Adapter) snatOut(cfg Snapshot, pkt []byte) []byte {
 		return pkt
 	}
 	if rw := rewriteIPv4SrcDst(pkt, local, netip.Addr{}); rw != nil {
-		Infof("[ZT] snat %s -> %s (TUN->ZT)", src, local)
+
 		return rw
 	}
 	return pkt
@@ -375,7 +375,7 @@ func (a *Adapter) forwardDnat(pkt []byte) {
 					continue
 				}
 				if rw := rewriteIPv4SrcDst(pkt, netip.Addr{}, a.tunIPv4); rw != nil {
-					Infof("[ZT] dnat %s -> %s (ZT->TUN)", local, a.tunIPv4)
+
 					a.forward(rw)
 					return
 				}
@@ -401,7 +401,7 @@ func (a *Adapter) snatOut6(cfg Snapshot, pkt []byte) []byte {
 		return pkt
 	}
 	if rw := rewriteIPv6SrcDst(pkt, local, netip.Addr{}); rw != nil {
-		Infof("[ZT] snat %s -> %s (TUN->ZT IPv6)", src, local)
+
 		return rw
 	}
 	return pkt
@@ -419,7 +419,7 @@ func (a *Adapter) forwardDnat6(pkt []byte) {
 					continue
 				}
 				if rw := rewriteIPv6SrcDst(pkt, netip.Addr{}, a.tunIPv6); rw != nil {
-					Infof("[ZT] dnat %s -> %s (ZT->TUN IPv6)", local, a.tunIPv6)
+
 					a.forward(rw)
 					return
 				}

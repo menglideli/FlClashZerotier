@@ -39,3 +39,13 @@ func TestPath(t *testing.T) {
 	assert.False(t, (&path{}).IsSafePath("./mykey/../../key1.key"))
 
 }
+
+func TestPrivateStatePaths(t *testing.T) {
+	paths := &path{homeDir: "/data/home"}
+	assert.True(t, paths.IsSafePath("providers/proxies.yaml"))
+	for _, name := range []string{"zerotier-identity.secret", "zerotier-identity.secret.ABC123", "zerotier.json", "zerotier-planet.custom"} {
+		assert.False(t, paths.IsSafePath(name))
+		assert.False(t, paths.IsSafePath("/data/home/"+name))
+		assert.False(t, paths.IsSafePath("providers/../"+name))
+	}
+}

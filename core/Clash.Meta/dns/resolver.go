@@ -398,6 +398,10 @@ func (r *Resolver) ClearCache() {
 
 func (r *Resolver) ResetConnection() {
 	if r != nil {
+		// The network changed: lookups still in flight went out on the old network and may never be
+		// answered. Forget them before resetting the clients, which can block (DoH waits for clientMu),
+		// so new requests start a fresh lookup right away instead of joining the old ones.
+		r.group.Reset()
 		for _, c := range r.main {
 			c.ResetConnection()
 		}
@@ -407,6 +411,9 @@ func (r *Resolver) ResetConnection() {
 		if dr := r.defaultResolver; dr != nil {
 			dr.ResetConnection()
 		}
+		// Forget them again after: a lookup that started while the clients were being reset may be using
+		// a connection from before the change, and requests made after ResetConnection must not join it.
+		r.group.Reset()
 	}
 }
 
@@ -433,6 +440,33 @@ func (ns NameServer) Equal(ns2 NameServer) bool {
 		return true
 	}
 	return false
+}
+
+// transportEqual reports whether two NameServers share the same raw transport and
+// may reuse a single client. It compares all fields except wrapper-only params.
+func (ns NameServer) transportEqual(ns2 NameServer) bool {
+	defer func() {
+		// C.ProxyAdapter compare maybe panic, just ignore
+		recover()
+	}()
+	paramsEqual := func(a, b map[string]string) bool {
+		for k, v := range a {
+			if isWrapperOnlyParam(k) {
+				continue
+			}
+			if bv, ok := b[k]; !ok || bv != v {
+				return false
+			}
+		}
+		return true
+	}
+	return ns.Net == ns2.Net &&
+		ns.Addr == ns2.Addr &&
+		ns.ProxyAdapter == ns2.ProxyAdapter &&
+		ns.ProxyName == ns2.ProxyName &&
+		ns.PreferH3 == ns2.PreferH3 &&
+		paramsEqual(ns.Params, ns2.Params) &&
+		paramsEqual(ns2.Params, ns.Params)
 }
 
 type Policy struct {
@@ -510,22 +544,30 @@ func NewResolver(config Config) (rs Resolvers) {
 	cacheTransform := func(nameserver []NameServer) (result []dnsClient) {
 	LOOP:
 		for _, ns := range nameserver {
+			var dc dnsClient
 			for _, nsc := range nameServerCache {
 				if nsc.NameServer.Equal(ns) {
 					result = append(result, nsc.dnsClient)
-					continue LOOP
+					continue LOOP // exact match wins: reuse the wrapped client as-is
+				}
+				if dc == nil && nsc.NameServer.transportEqual(ns) {
+					dc = nsc.dnsClient // reusable raw transport; keep scanning for an exact match
 				}
 			}
-			// not in cache
-			dc := transform([]NameServer{ns}, defaultResolver)
-			if len(dc) > 0 {
-				dc := dc[0]
-				nameServerCache = append(nameServerCache, struct {
-					NameServer
-					dnsClient
-				}{NameServer: ns, dnsClient: dc})
-				result = append(result, dc)
+			if dc != nil { // reuse raw transport, re-wrap the client
+				dc = rewrapClient(dc, ns.Params)
+			} else { // no reusable transport: build from scratch
+				built := transform([]NameServer{ns}, defaultResolver)
+				if len(built) == 0 {
+					continue
+				}
+				dc = built[0]
 			}
+			nameServerCache = append(nameServerCache, struct {
+				NameServer
+				dnsClient
+			}{NameServer: ns, dnsClient: dc})
+			result = append(result, dc)
 		}
 		return
 	}
@@ -550,7 +592,9 @@ func NewResolver(config Config) (rs Resolvers) {
 				if triePolicy == nil {
 					triePolicy = trie.New[[]dnsClient]()
 				}
-				_ = triePolicy.Insert(policy.Domain, cacheTransform(policy.NameServers))
+				if err := triePolicy.Insert(policy.Domain, cacheTransform(policy.NameServers)); err != nil {
+					log.Warnln("[DNS] skip invalid nameserver policy: %s", err)
+				}
 			}
 		}
 		insertPolicy(nil)

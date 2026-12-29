@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:fl_clash/common/backup_files.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/database/database.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -451,6 +452,9 @@ Future<MigrationData> _oldToNowTask(
       rawProfile['overwriteType'] = overwrite['type'];
     }
 
+    if (!validBackupId(rawId)) {
+      throw const FormatException('Invalid profile identifier');
+    }
     final sourceFile = File(_getProfilePath(sourcePath, rawId));
     final targetFilePath = _getProfilePath(targetPath, profileId.toString());
     await sourceFile.safeCopy(targetFilePath);
@@ -487,7 +491,7 @@ Future<String> _backupTask<T>(
   final token = args.c;
   BackgroundIsolateBinaryMessenger.ensureInitialized(token);
   final dbPath = await appPath.databasePath;
-  final configStr = json.encode(configMap);
+  final configStr = json.encode({...configMap}..remove('davProps'));
   final profilesDir = Directory(await appPath.profilesPath);
   final scriptsDir = Directory(await appPath.scriptsDirPath);
   final tempZipFilePath = await appPath.tempFilePath;
@@ -524,7 +528,7 @@ Future<String> _backupTask<T>(
       },
     );
   }
-  encoder.close();
+  await encoder.close();
   await tempConfigFile.safeDelete();
   await tempDBFile.safeDelete();
   return tempZipFilePath;
@@ -544,16 +548,11 @@ Future<MigrationData> _restoreTask(RootIsolateToken token) async {
   final homeDirPath = await appPath.homeDirPath;
   final zipDecoder = ZipDecoder();
   final input = InputFileStream(backupFilePath);
-  final archive = zipDecoder.decodeStream(input);
-  final dir = Directory(restoreDirPath);
-  await dir.create(recursive: true);
-  for (final file in archive.files) {
-    final outPath = join(restoreDirPath, posix.normalize(file.name));
-    final outputStream = OutputFileStream(outPath);
-    file.writeContent(outputStream);
-    await outputStream.close();
+  try {
+    await extractBackupFiles(zipDecoder.decodeStream(input), Directory(restoreDirPath));
+  } finally {
+    await input.close();
   }
-  await input.close();
   final restoreConfigFile = File(join(restoreDirPath, configJsonName));
   if (!await restoreConfigFile.exists()) {
     throw currentAppLocalizations.invalidBackupFile;

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/metacubex/mihomo/common/utils"
-	"github.com/metacubex/mihomo/constant/features"
 )
 
 const Name = "mihomo"
@@ -86,7 +85,11 @@ func (p *path) Resolve(path string) string {
 
 // IsSafePath return true if path is a subpath of homedir (or in the SAFE_PATHS environment variable)
 func (p *path) IsSafePath(path string) bool {
-	if p.allowUnsafePath || features.Android {
+	name := filepath.Base(filepath.Clean(path))
+	if strings.HasPrefix(name, "zerotier-identity.secret") || name == "zerotier.json" || name == "zerotier-planet.custom" {
+		return false
+	}
+	if p.allowUnsafePath {
 		return true
 	}
 	path = p.Resolve(path)

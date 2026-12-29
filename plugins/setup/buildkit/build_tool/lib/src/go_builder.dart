@@ -193,6 +193,7 @@ class GoBuilder {
 
   List<String> _buildArguments(Target target, {String? outFile}) => [
         'build',
+        '-trimpath',
         '-ldflags=${config.goLdflags}',
         '-tags=${config.tags}',
         if (target.isLib) '-buildmode=c-shared',

@@ -98,8 +98,9 @@ type Engine struct {
 	mu    sync.Mutex // guards state / node / conn
 	state EngineState
 
-	node    *C.flclashtier_zt_node
-	udpConn *net.UDPConn
+	node     *C.flclashtier_zt_node
+	udpConn  *net.UDPConn
+	udpConn6 *net.UDPConn
 
 	stopCh chan struct{}
 	wg     sync.WaitGroup
@@ -300,7 +301,7 @@ func StartEngine(cfg Config, protect func(int), homeDir string) (*Engine, error)
 		return nil, err
 	}
 	e.setState(StateRunning)
-	Infof("[ZT] engine RUNNING (node=%010x port=%d)", e.nodeAddress(), e.boundPort())
+	Infof("[ZT] engine RUNNING")
 	return e, nil
 }
 
@@ -348,7 +349,7 @@ func (e *Engine) start(cfg Config, protect func(int), homeDir string) error {
 	e.mu.Lock()
 	e.node = node
 	e.mu.Unlock()
-	Infof("[ZT] node created: address=%010x", uint64(C.flclashtier_zt_node_address()))
+	Infof("[ZT] node created")
 
 	// Physical UDP socket: bind the configured/default port. NEVER a random
 	// fallback — endpoint stability is a hard invariant (P0-1).
@@ -384,8 +385,28 @@ func (e *Engine) start(cfg Config, protect func(int), homeDir string) error {
 	if protect != nil {
 		protect(fd)
 	}
-	C.flclashtier_zt_set_socket_fd(C.int(fd))
-	Infof("[ZT] UDP socket bound on %s fd=%d", conn.LocalAddr().String(), fd)
+	fd6 := -1
+	conn6, err6 := listenIPv6(port)
+	if err6 == nil {
+		fd6, err6 = socketFd(conn6)
+		if err6 == nil {
+			if protect != nil {
+				protect(fd6)
+			}
+			e.mu.Lock()
+			e.udpConn6 = conn6
+			e.mu.Unlock()
+		} else {
+			conn6.Close()
+			conn6 = nil
+			fd6 = -1
+		}
+	}
+	if err6 != nil {
+		Warnf("[ZT] IPv6 transport unavailable, keeping IPv4")
+	}
+	C.flclashtier_zt_set_socket_fds(C.int(fd), C.int(fd6))
+	Infof("[ZT] UDP transport ready (IPv6: %t)", conn6 != nil)
 
 	ids := cfg.AllNetworkIDs()
 	if len(ids) == 0 {
@@ -393,7 +414,11 @@ func (e *Engine) start(cfg Config, protect func(int), homeDir string) error {
 	}
 
 	e.wg.Add(3)
-	go e.receiveLoop()
+	go e.receiveLoop(conn)
+	if conn6 != nil {
+		e.wg.Add(1)
+		go e.receiveLoop(conn6)
+	}
 	go e.backgroundLoop()
 	go e.engineLoop()
 
@@ -404,16 +429,16 @@ func (e *Engine) start(cfg Config, protect func(int), homeDir string) error {
 	for _, id := range ids {
 		nwid, err := ParseNWID(id)
 		if err != nil {
-			Warnf("[ZT] skip invalid network-id %q: %v", id, err)
+			Warnf("[ZT] skipped invalid network ID")
 			continue
 		}
 		rc := C.flclashtier_zt_join(C.uint64_t(nwid))
 		if rc != 0 {
-			Warnf("[ZT] join 0x%016x rc=%d", nwid, int(rc))
+			Warnf("[ZT] join rc=%d", int(rc))
 			continue
 		}
 		joined++
-		Infof("[ZT] join 0x%016x rc=%d", nwid, int(rc))
+		Infof("[ZT] join rc=%d", int(rc))
 	}
 	if joined == 0 {
 		return fmt.Errorf("no ZeroTier network could be joined (%d configured)", len(ids))
@@ -444,6 +469,20 @@ func socketFd(conn *net.UDPConn) (int, error) {
 	return fd, nil
 }
 
+func (e *Engine) closeTransport() {
+	C.flclashtier_zt_set_socket_fds(-1, -1)
+	e.mu.Lock()
+	conn4, conn6 := e.udpConn, e.udpConn6
+	e.udpConn, e.udpConn6 = nil, nil
+	e.mu.Unlock()
+	if conn4 != nil {
+		conn4.Close()
+	}
+	if conn6 != nil {
+		conn6.Close()
+	}
+}
+
 // abort cleans up a failed start and releases the global slot. Idempotent.
 // Must mirror Stop's ordering: stop accepting work → close socket (unblocks
 // receiveLoop) → wg.Wait() → node_delete — because goroutines may already be
@@ -456,12 +495,7 @@ func (e *Engine) abort(startErr error) {
 	default:
 		close(e.stopCh)
 	}
-	e.mu.Lock()
-	if e.udpConn != nil {
-		e.udpConn.Close()
-		e.udpConn = nil
-	}
-	e.mu.Unlock()
+	e.closeTransport()
 	e.wg.Wait()
 	e.mu.Lock()
 	if e.node != nil {
@@ -470,7 +504,6 @@ func (e *Engine) abort(startErr error) {
 	}
 	e.state = StateStopped
 	e.mu.Unlock()
-	C.flclashtier_zt_set_socket_fd(C.int(-1))
 	// Planet choice is per-Engine config; restore the default so a stale
 	// custom planet can never leak into a later official-planet engine.
 	C.flclashtier_zt_set_planet_data(nil, 0)
@@ -490,7 +523,7 @@ func (e *Engine) abort(startErr error) {
 //  6. release the global slot   — waiters can build a fresh Engine
 func (e *Engine) Stop() {
 	e.mu.Lock()
-	if e.state == StateStopped {
+	if e.state == StateStopped || e.state == StateStopping {
 		e.mu.Unlock()
 		return
 	}
@@ -501,12 +534,7 @@ func (e *Engine) Stop() {
 
 	// Closing the socket makes receiveLoop's ReadFromUDP return immediately
 	// (use of closed network connection) — it no longer waits up to 500ms.
-	e.mu.Lock()
-	if e.udpConn != nil {
-		e.udpConn.Close()
-		e.udpConn = nil
-	}
-	e.mu.Unlock()
+	e.closeTransport()
 
 	e.wg.Wait()
 
@@ -517,7 +545,6 @@ func (e *Engine) Stop() {
 	}
 	e.state = StateStopped
 	e.mu.Unlock()
-	C.flclashtier_zt_set_socket_fd(C.int(-1))
 	C.flclashtier_zt_set_planet_data(nil, 0)
 
 	e.routes.Clear()
@@ -648,7 +675,7 @@ func (e *Engine) SubscribeMulticast(nwid, mac uint64, adi uint32) error {
 // Primary exit: socket close (ReadFromUDP returns use-of-closed-network).
 // The 500ms read deadline is a fallback so a wedged read still lets the
 // loop observe stopCh — it is NOT the stop mechanism anymore.
-func (e *Engine) receiveLoop() {
+func (e *Engine) receiveLoop(conn *net.UDPConn) {
 	defer e.wg.Done()
 	buf := make([]byte, 16384)
 	for {
@@ -657,8 +684,8 @@ func (e *Engine) receiveLoop() {
 			return
 		default:
 		}
-		_ = e.udpConn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
-		n, from, err := e.udpConn.ReadFromUDP(buf)
+		_ = conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		n, from, err := conn.ReadFromUDP(buf)
 		if err != nil {
 			if isClosedErr(err) {
 				// Socket closed by Stop(): exit immediately. This is the
@@ -681,7 +708,7 @@ func (e *Engine) receiveLoop() {
 			(*C.int64_t)(unsafe.Pointer(&deadline)),
 		)
 		if rc != 0 {
-			Warnf("[ZT] processWirePacket rc=%d from %s", int(rc), from.String())
+			Warnf("[ZT] processWirePacket rc=%d", int(rc))
 		}
 		// Share the returned deadline with backgroundLoop (official client
 		// semantics): if the core scheduled something soon, wake the
@@ -872,8 +899,8 @@ func (e *Engine) refreshSnapshot() string {
 	parts := make([]string, 0, len(nwids))
 	for _, id := range nwids {
 		s := snaps[id]
-		parts = append(parts, fmt.Sprintf("0x%016x status=%d mac=%012x assigned=%d routes=%d",
-			id, s.Status, s.Mac, len(s.Assigned), len(s.Routes)))
+		parts = append(parts, fmt.Sprintf("status=%d assigned=%d routes=%d",
+			s.Status, len(s.Assigned), len(s.Routes)))
 	}
 	return fmt.Sprintf("[ZT] %d network(s): %s", len(snaps), strings.Join(parts, "; "))
 }

@@ -36,6 +36,10 @@ object CrashLogger {
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    var enabled = false
+
+    private val uriPattern = Regex("""(?i)\b[a-z][a-z0-9+.\-]*://\S+""")
     private val executor = Executors.newSingleThreadExecutor()
 
     private val logDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
@@ -49,24 +53,26 @@ object CrashLogger {
         // 保存原 handler，崩溃时先写日志再交给原 handler（或系统默认）
         originalHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            writeCrashLog(thread, throwable)
+            if (enabled) writeCrashLog(thread, throwable)
             originalHandler?.uncaughtException(thread, throwable)
                 ?: run {
                     // 没有原 handler 时自己结束进程（模拟默认行为）
                     android.os.Process.killProcess(android.os.Process.myPid())
                 }
         }
-        Log.d(TAG, "CrashLogger installed, previous handler: ${originalHandler?.javaClass?.name ?: "null"}")
+
     }
 
     /** 常规日志落盘（异步，不阻塞调用方） */
     fun log(text: String) {
+        if (!enabled) return
         val ctx = appContext ?: return
         executor.execute {
             try {
+                if (!enabled) return@execute
                 val dir = getLogDir(ctx) ?: return@execute
                 val file = File(dir, "app.log")
-                val line = "[${logDateFormat.format(Date())}] $text\n"
+                val line = "[${logDateFormat.format(Date())}] ${uriPattern.replace(text, "<url>")}\n"
                 // 追加写
                 file.appendText(line)
                 // 超限滚动：截断为一半（简单滚动，不轮转多文件）
@@ -85,6 +91,7 @@ object CrashLogger {
         val ctx = appContext ?: return
         executor.execute {
             try {
+                if (!enabled) return@execute
                 val dir = getLogDir(ctx) ?: return@execute
                 val sw = StringWriter()
                 val pw = PrintWriter(sw)
@@ -95,7 +102,8 @@ object CrashLogger {
                 pw.println("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                 pw.println("Package: ${ctx.packageName}")
                 pw.println("=== Stack Trace ===")
-                throwable.printStackTrace(pw)
+                pw.println(throwable.javaClass.name)
+                throwable.stackTrace.forEach { pw.println(it) }
                 pw.flush()
 
                 // 崩溃详情文件（时间戳命名，保留历史）
