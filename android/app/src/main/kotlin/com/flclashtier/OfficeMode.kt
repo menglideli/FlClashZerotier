@@ -63,6 +63,7 @@ internal object OfficeMode {
                     events.getNextEvent(event)
                     val resumed = event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
                     if (resumed || event.eventType == UsageEvents.Event.ACTIVITY_PAUSED) {
+                        cursor = event.timeStamp
                         session.foregroundChanged(
                             event.packageName ?: continue,
                             resumed,
@@ -70,7 +71,7 @@ internal object OfficeMode {
                         )
                     }
                 }
-                cursor = end
+                cursor = maxOf(cursor, end - 3000)
             } else {
                 session = OfficeSession(selected)
                 cursor = end - 60_000
@@ -80,7 +81,7 @@ internal object OfficeMode {
                 change(next)
                 paused = next
             }
-            delay(if (active) 200L else 1000L)
+            delay(if (active) 100L else 1000L)
         }
     }
 }
